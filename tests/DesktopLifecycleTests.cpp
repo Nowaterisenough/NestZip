@@ -1,7 +1,6 @@
 #include "ui/ArchiveWindow.h"
 #include "ui/ApplicationExit.h"
 #include <QApplication>
-#include <QCloseEvent>
 #include <QProcess>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -11,22 +10,12 @@
 #include <Windows.h>
 #endif
 
-// Offscreen has no system tray. Model the native main window's close-to-tray behavior.
-class TrayCloseFilter final : public QObject {
-    bool eventFilter(QObject* object, QEvent* event) override {
-        if (event->type() != QEvent::Close) return false;
-        static_cast<QCloseEvent*>(event)->ignore();
-        static_cast<QWidget*>(object)->hide();
-        return true;
-    }
-};
-
 class DesktopLifecycleTests final : public QObject {
     Q_OBJECT
 private slots:
     void explicitExit_data() {
         QTest::addColumn<QString>("visibleWindows");
-        for (const auto* mode : {"hidden", "main", "tray", "both"}) QTest::newRow(mode) << QString::fromLatin1(mode);
+        for (const auto* mode : {"hidden", "tray", "closed"}) QTest::newRow(mode) << QString::fromLatin1(mode);
     }
     void explicitExit() {
         QFETCH(QString, visibleWindows);
@@ -53,12 +42,11 @@ int main(int argc, char** argv) {
         const auto mode = application.arguments().value(index + 1);
         QTemporaryDir temp;
         ArchiveController controller(nullptr, temp.filePath("library.dat"));
-        controller.rememberGeometry = false; controller.hideOnBlur = false;
-        ArchiveWindow mainWindow(controller), popup(controller, true);
-        TrayCloseFilter closeFilter; mainWindow.installEventFilter(&closeFilter);
+        controller.hideOnBlur = false;
+        ArchiveWindow popup(controller);
         ConnectApplicationExit(controller, application);
-        if (mode == "main" || mode == "both") mainWindow.show();
-        if (mode == "tray" || mode == "both") { popup.navigate("about"); popup.show(); }
+        if (mode != "hidden") { popup.navigate("about"); popup.show(); }
+        if (mode == "closed") { popup.close(); if (popup.isVisible()) return 2; }
         QTimer::singleShot(100, &controller, &ArchiveController::requestQuit);
         QTimer::singleShot(3000, &application, [] { QCoreApplication::exit(73); });
         return application.exec();

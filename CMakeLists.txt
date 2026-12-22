@@ -325,6 +325,8 @@ file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/toolchain-info.json" CONTENT
 qt_add_library(ArchiveUi STATIC
     src/ui/ArchiveController.cpp src/ui/ArchiveController.h
     src/ui/ArchiveWindow.cpp src/ui/ArchiveWindow.h
+    src/ui/TrayControls.cpp src/ui/TrayControls.h
+    src/ui/TrayOverlay.cpp src/ui/TrayOverlay.h
     src/ui/PasswordLibrary.cpp src/ui/PasswordLibrary.h
     src/ui/ArchivePasswords.cpp src/ui/ArchivePasswords.h
     src/ui/NestedArchives.cpp src/ui/NestedArchives.h
@@ -336,7 +338,7 @@ qt_add_library(ArchiveUi STATIC
     src/ui/theme/dark_style.cpp src/ui/theme/dark_style.h
 )
 qt_add_resources(ArchiveUi tray_art PREFIX "/art" BASE "src/ui/art" FILES
-    src/ui/art/NestZip.svg src/ui/art/NestZip-tray.svg)
+    src/ui/art/NestZip.svg src/ui/art/NestZip-tray.svg src/ui/art/DropFolder.svg src/ui/art/Folder.svg)
 set_target_properties(ArchiveUi PROPERTIES AUTOMOC ON)
 target_include_directories(ArchiveUi PUBLIC src "${CMAKE_BINARY_DIR}/generated")
 target_link_libraries(ArchiveUi PUBLIC Qt6::Widgets Qt6::Svg Qt6::Network ReleaseWidgets)
@@ -362,6 +364,12 @@ function(embed_update_notes target)
     endif()
 endfunction()
 if(BUILD_TESTING)
+    add_executable(RenderUiReferences EXCLUDE_FROM_ALL tests/RenderUiReferences.cpp)
+    target_compile_definitions(RenderUiReferences PRIVATE UNICODE _UNICODE NOMINMAX)
+    target_link_libraries(RenderUiReferences PRIVATE ArchiveUi SevenZipEngine)
+    if(MSVC)
+        target_compile_options(RenderUiReferences PRIVATE /utf-8)
+    endif()
     add_executable(ExportAppIcon EXCLUDE_FROM_ALL tests/ExportAppIcon.cpp)
     target_compile_definitions(ExportAppIcon PRIVATE UNICODE _UNICODE NOMINMAX)
     target_link_libraries(ExportAppIcon PRIVATE ArchiveUi SevenZipEngine)
@@ -487,12 +495,6 @@ if(BUILD_TESTING)
     target_link_libraries(VisualReferenceProbe PRIVATE Qt6::Widgets)
     if(MSVC)
         target_compile_options(VisualReferenceProbe PRIVATE /utf-8)
-    endif()
-    add_executable(RenderUiReferences EXCLUDE_FROM_ALL tests/RenderUiReferences.cpp)
-    target_compile_definitions(RenderUiReferences PRIVATE UNICODE _UNICODE NOMINMAX)
-    target_link_libraries(RenderUiReferences PRIVATE ArchiveUi SevenZipEngine)
-    if(MSVC)
-        target_compile_options(RenderUiReferences PRIVATE /utf-8)
     endif()
 endif()
 

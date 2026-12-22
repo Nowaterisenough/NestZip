@@ -13,6 +13,9 @@
 #include <QLocalSocket>
 #include <QLockFile>
 #include <QMenu>
+#include <QPainter>
+#include <QCursor>
+#include <algorithm>
 #include <QMessageBox>
 #include <QStandardPaths>
 #include <QSystemTrayIcon>
@@ -46,7 +49,6 @@ int main(int argc, char** argv) {
     app.setOrganizationName(QStringLiteral("7ZipContext"));
     app.setQuitOnLastWindowClosed(false);
     ApplyArchiveTheme(app);
-    app.setWindowIcon(ArchiveIcon());
 #ifdef Q_OS_MACOS
     FinderOpenEvents finder;
     app.installEventFilter(&finder);
@@ -126,13 +128,12 @@ int main(int argc, char** argv) {
     if (arguments.contains(QStringLiteral("--smoke-test"))) {
         QStandardPaths::setTestModeEnabled(true);
         ArchiveController controller;
-        controller.rememberGeometry = false;
-        ArchiveWindow mainWindow(controller), popup(controller, true);
+        ArchiveWindow popup(controller);
         for (const auto& page : {"extract", "compress", "tasks", "general", "about", "passwords"}) {
-            mainWindow.navigate(QString::fromLatin1(page));
             popup.navigate(QString::fromLatin1(page));
+            if (popup.grab().isNull()) return 1;
         }
-        return mainWindow.grab().isNull() || popup.grab().isNull() ? 1 : 0;
+        return 0;
     }
     QLocalSocket existing;
     existing.connectToServer(serverName);
@@ -156,22 +157,21 @@ int main(int argc, char** argv) {
     server.setSocketOptions(QLocalServer::UserAccessOption);
     if (!server.listen(serverName)) return 1;
 
+    app.setWindowIcon(ArchiveIcon());
     ArchiveController controller;
-    ArchiveWindow mainWindow(controller), popup(controller, true);
+    ArchiveWindow popup(controller);
     QSystemTrayIcon tray(ArchiveIcon(true));
     tray.setToolTip(QStringLiteral("NestZip · 单击显示或收起"));
     QMenu menu;
-    auto* show = menu.addAction(QStringLiteral("打开主窗口"));
-#ifdef Q_OS_MACOS
-    menu.addAction(QStringLiteral("快捷面板"), &popup, [&] { popup.toggleAtTray(tray.geometry()); });
-#endif
+    const auto showPopup = [&] { popup.showAtTray(tray.geometry()); };
+    menu.addAction(QStringLiteral("打开 NestZip"), &popup, showPopup);
+    menu.addAction(QStringLiteral("设置"), &popup, [&] { popup.navigate("general"); showPopup(); });
     menu.addSeparator();
     auto* quit = menu.addAction(QStringLiteral("退出"));
+#ifndef Q_OS_MACOS
+    // Cocoa would open an assigned menu on primary click, too.
     tray.setContextMenu(&menu);
-    auto showMain = [&] {
-        popup.hide(); mainWindow.showNormal(); mainWindow.raise(); mainWindow.activateWindow();
-    };
-    QObject::connect(show, &QAction::triggered, &mainWindow, showMain);
+#endif
     QObject::connect(quit, &QAction::triggered, &controller, &ArchiveController::requestQuit);
     ConnectApplicationExit(controller, app);
     auto& updates = controller.updates();
@@ -183,7 +183,7 @@ int main(int argc, char** argv) {
     });
     QObject::connect(&idleUpdate, &QTimer::timeout, &app, [&] {
         if (!updates.silentInstallPending() || !controller.canRestartForUpdate() ||
-            mainWindow.isVisible() || popup.isVisible() || menu.isVisible() ||
+            popup.isVisible() || menu.isVisible() ||
             QApplication::activeModalWidget() || QApplication::activePopupWidget() ||
             server.hasPendingConnections()) return;
 #ifdef Q_OS_MACOS
@@ -195,14 +195,42 @@ int main(int argc, char** argv) {
         // Explicit quit is also a safe opportunity to update, without reopening the tray.
         if (!controller.busy() && updates.silentInstallPending()) controller.installUpdate(false);
     });
-    QObject::connect(&popup, &ArchiveWindow::expandRequested, &mainWindow, [&](const QString& page) {
-        mainWindow.navigate(page); showMain();
-    });
-    QObject::connect(&mainWindow, &ArchiveWindow::quickPanelRequested, &popup, [&] {
-        popup.navigate(mainWindow.currentPage()); popup.toggleAtTray(tray.geometry());
-    });
+    int lastStep = -1;
+    const auto updateTray = [&] {
+        const auto [done, total] = controller.runningProgress();
+        const bool busy = controller.busy();
+        const int percent = total ? qRound(100 * std::min(1.0, double(done) / total)) : 0;
+        auto hint = QStringLiteral("NestZip · 单击显示或收起");
+        if (busy) {
+            hint = QStringLiteral("NestZip · ") + controller.status();
+            if (total) hint += QStringLiteral(" · %1%").arg(percent);
+        }
+        if (tray.toolTip() != hint) tray.setToolTip(hint);
+        // Repaint only when a visible pixel of the small progress bar changes.
+        const int step = !busy ? -1 : controller.paused() ? 21 : percent / 5;
+        if (step == lastStep) return;
+        lastStep = step;
+        if (!busy) { tray.setIcon(ArchiveIcon(true)); return; }
+        QIcon icon;
+        for (int size : {16, 20, 24, 32, 40, 48, 64}) {
+            auto frame = ArchiveIcon(true).pixmap(QSize(size,size), 1.);
+            QPainter p(&frame);
+            const int h = std::max(2, size / 9);
+            p.fillRect(0, size-h, size, h, QColor("#46556b"));
+            p.fillRect(0, size-h, std::max(2, size * percent / 100), h,
+                       controller.paused() ? QColor("#f5c785") : QColor("#68d6ff"));
+            p.end();
+            icon.addPixmap(frame);
+        }
+        tray.setIcon(icon);
+    };
+    QObject::connect(&controller, &ArchiveController::progressChanged, &tray, updateTray);
+    QObject::connect(&controller, &ArchiveController::busyChanged, &tray, updateTray);
     QObject::connect(&tray, &QSystemTrayIcon::activated, &popup, [&](QSystemTrayIcon::ActivationReason reason) {
         if (reason == QSystemTrayIcon::Trigger) popup.toggleAtTray(tray.geometry());
+#ifdef Q_OS_MACOS
+        if (reason == QSystemTrayIcon::Context) menu.popup(QCursor::pos());
+#endif
     });
     auto dispatch = [&](const QStringList& args) {
         bool compression = false, trayOnly = false, trayPopup = false, directlyHere = false;
@@ -223,11 +251,10 @@ int main(int argc, char** argv) {
                 controller.extractDestination = first.isDir() ? first.absoluteFilePath() : first.absolutePath();
             }
             controller.queuePaths(paths, compression);
-            mainWindow.navigate(compression ? QStringLiteral("compress") : QStringLiteral("extract"));
-            popup.navigate(mainWindow.currentPage());
         }
-        if (trayPopup) popup.toggleAtTray(tray.geometry());
-        else if (!trayOnly || !QSystemTrayIcon::isSystemTrayAvailable()) showMain();
+        if (!paths.isEmpty() || compression || args.contains("--extract") || directlyHere)
+            popup.navigate(compression ? QStringLiteral("compress") : QStringLiteral("extract"));
+        if (trayPopup || !trayOnly || !paths.isEmpty() || !QSystemTrayIcon::isSystemTrayAvailable()) showPopup();
     };
     QObject::connect(&server, &QLocalServer::newConnection, &app, [&] {
         while (auto* socket = server.nextPendingConnection()) {
@@ -255,7 +282,7 @@ int main(int argc, char** argv) {
 #endif
     tray.show();
     updates.start();
-    dispatch(arguments);
+    QTimer::singleShot(0, &app, [&] { dispatch(arguments); });
     const int result = app.exec();
 #ifdef Q_OS_MACOS
     SetFinderServices({});

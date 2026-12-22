@@ -25,14 +25,14 @@ public:
     qreal PressScale() const { return scale_; }
     bool KeyboardFocusVisible() const { return keyboardFocus_ && hasFocus(); }
     QSize sizeHint() const override {
-        auto f = type::Navigation(child_, theme::UsesTrayPalette(this), false);
+        auto f = type::Navigation(child_, false);
         return {QFontMetrics(f).horizontalAdvance(text()) + (icon().isNull() ? 0 : 24) + (child_ ? 16 : 27), child_ ? 28 : 30};
     }
 protected:
     void showEvent(QShowEvent *event) override {
         QPushButton::showEvent(event);
         colorAnimation_.stop();
-        color_ = isChecked() ? QColor(theme::Text) : IdleColor();
+        color_ = isChecked() ? QColor(theme::colors.accent) : IdleColor();
         update();
     }
     void paintEvent(QPaintEvent *) override {
@@ -43,11 +43,11 @@ protected:
             p.drawRoundedRect(QRectF(rect()).adjusted(1, 2, -1, -2), 5, 5);
         }
         p.translate(QRectF(rect()).center()); p.scale(scale_, scale_); p.translate(-QRectF(rect()).center());
-        auto f = type::Navigation(child_, theme::UsesTrayPalette(this), isChecked()); p.setFont(f);
+        auto f = type::Navigation(child_, isChecked()); p.setFont(f);
         const int textWidth = QFontMetrics(f).horizontalAdvance(text());
         const int iconWidth = icon().isNull() ? 0 : 24;
         const int x = (width() - textWidth - iconWidth) / 2;
-        const QColor ink = isEnabled() ? color_ : QColor(theme::Muted);
+        const QColor ink = isEnabled() ? color_ : QColor(theme::colors.muted);
         if (iconWidth) {
             auto image = icon().pixmap(QSize(18, 18), devicePixelRatioF());
             QPainter tint(&image); tint.setCompositionMode(QPainter::CompositionMode_SourceIn); tint.fillRect(image.rect(), ink); tint.end();
@@ -55,6 +55,15 @@ protected:
         }
         p.setPen(ink);
         p.drawText(QRect(x + iconWidth, 0, textWidth, height()), Qt::AlignCenter, text());
+        if (property("running").toBool()) {
+            p.setPen(Qt::NoPen);
+            p.setBrush(QColor(theme::colors.accent));
+            p.drawEllipse(QPointF(x + iconWidth + textWidth + 10, height() / 2.), 3, 3);
+        }
+    }
+    void changeEvent(QEvent* event) override {
+        QPushButton::changeEvent(event);
+        if (event->type() == QEvent::PaletteChange || event->type() == QEvent::StyleChange) UpdateColor();
     }
     void enterEvent(QEnterEvent *event) override { hovered_ = true; UpdateColor(); QPushButton::enterEvent(event); }
     void leaveEvent(QEvent *event) override { hovered_ = false; UpdateColor(); QPushButton::leaveEvent(event); }
@@ -68,8 +77,8 @@ protected:
     void keyPressEvent(QKeyEvent *event) override { keyboardFocus_ = true; QPushButton::keyPressEvent(event); UpdatePress(); }
     void keyReleaseEvent(QKeyEvent *event) override { QPushButton::keyReleaseEvent(event); UpdatePress(); }
 private:
-    QColor IdleColor() const { return child_ || theme::UsesTrayPalette(this) ? theme::MutedColor(this) : QColor("#a1a1aa"); }
-    void UpdateColor() { motion::Animate(colorAnimation_, color_, isChecked() ? QColor(theme::Text) : hovered_ ? QColor("#b9b9c1") : IdleColor(), motion::TextMs); }
+    QColor IdleColor() const { return QColor(theme::colors.muted); }
+    void UpdateColor() { motion::Animate(colorAnimation_, color_, isChecked() ? QColor(theme::colors.accent) : hovered_ ? QColor(theme::colors.text) : IdleColor(), motion::TextMs); }
     void UpdatePress() {
         const qreal target = isDown() ? motion::PressScale : 1;
         if (pressAnimation_.endValue().isValid() && pressAnimation_.endValue().toReal() == target) return;
@@ -102,17 +111,17 @@ public:
     }
     QRectF IndicatorRect() const { return animation_.state() == QAbstractAnimation::Running ? indicator_ : Target(); }
     bool SelectionAnimating() const { return animation_.state() == QAbstractAnimation::Running; }
-    void SetPlain(bool plain) { plain_ = plain; update(); }
     void ClearSelection() { animation_.stop(); selected_.clear(); indicator_ = {}; update(); }
 protected:
     void paintEvent(QPaintEvent *) override {
         QPainter p(this); p.setRenderHint(QPainter::Antialiasing);
-        if (!header_ && !plain_) { p.setPen(Qt::NoPen); p.setBrush(theme::RaisedColor(this)); p.drawRoundedRect(QRectF(rect()), 7, 7); }
+        p.setPen(Qt::NoPen);
+        if (header_) {
+            p.fillRect(0, height()-1, width(), 1, QColor(theme::colors.divider));
+        }
         if (!IndicatorRect().isEmpty()) {
-            if (plain_) {
-                p.setPen(Qt::NoPen); p.setBrush(theme::RaisedColor(this));
-                p.drawRoundedRect(IndicatorRect(), 6, 6);
-            } else motion::Thumb(p, IndicatorRect(), header_, this);
+            p.setBrush(QColor(header_ ? theme::colors.accent : theme::colors.raised));
+            p.drawRoundedRect(IndicatorRect(), header_ ? 1.5 : 5, header_ ? 1.5 : 5);
         }
     }
     void resizeEvent(QResizeEvent *event) override { QFrame::resizeEvent(event); Snap(); }
@@ -123,9 +132,14 @@ protected:
         return QFrame::eventFilter(object, event);
     }
 private:
-    QRectF Target() const { return selected_ ? QRectF(selected_->geometry()).adjusted(0, 2, 0, -2) : QRectF{}; }
+    QRectF Target() const {
+        if (!selected_) return {};
+        const auto box = QRectF(selected_->geometry());
+        if (!header_) return box.adjusted(0, 1, 0, -1);
+        return {box.center().x() - 31, qreal(height() - 3), 62, 3};
+    }
     void Snap() { animation_.stop(); indicator_ = Target(); update(); }
-    bool header_, plain_ = false;
+    bool header_;
     QPointer<QPushButton> selected_;
     QRectF indicator_;
     QVariantAnimation animation_;

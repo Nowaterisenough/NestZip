@@ -5,8 +5,11 @@
 #include <QDateTime>
 #include <QPointer>
 #include "ArchiveController.h"
+#include "TrayOverlay.h"
 
 class QApplication;
+class QCheckBox;
+class QFrame;
 class QComboBox;
 class QHBoxLayout;
 class QLabel;
@@ -17,7 +20,7 @@ class QPushButton;
 class QStackedWidget;
 class QVBoxLayout;
 class SpeedChart;
-namespace desktop { class MagpieShell; class SegmentedTabBar; }
+namespace desktop { class QueueCard; class MagpieShell; class SegmentedTabBar; }
 
 void ApplyArchiveTheme(QApplication& app);
 QIcon ArchiveIcon(bool tray = false);
@@ -25,15 +28,12 @@ QIcon ArchiveIcon(bool tray = false);
 class ArchiveWindow final : public QWidget {
     Q_OBJECT
 public:
-    explicit ArchiveWindow(ArchiveController& controller, bool compact = false);
+    explicit ArchiveWindow(ArchiveController& controller);
     void navigate(const QString& page);
     QString currentPage() const { return page_; }
     QWidget* pageWidget(int index) const;
     void toggleAtTray(const QRect& trayGeometry);
-    bool compact() const { return compact_; }
-signals:
-    void expandRequested(const QString& page);
-    void quickPanelRequested();
+    void showAtTray(const QRect& trayGeometry);
 protected:
     void closeEvent(QCloseEvent* event) override;
     void dragEnterEvent(QDragEnterEvent* event) override;
@@ -41,10 +41,19 @@ protected:
     void dragLeaveEvent(QDragLeaveEvent* event) override;
     bool event(QEvent* event) override;
     void showEvent(QShowEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
+    void paintEvent(QPaintEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
+    bool focusNextPrevChild(bool forward) override;
 private:
     QWidget* makeInputPage(bool compress);
-    QWidget* makePasswordEntry(bool home);
+    QWidget* makePasswordEntry();
+    QLineEdit* makeDestination(bool compression);
+    void applyAppearance();
+    void concealPasswords();
+    void showOverlay(desktop::TrayOverlay::Kind kind);
+    bool overlayOpen() const;
+    QPointer<desktop::TrayOverlay> overlay_;
     QWidget* makeExtractOptions();
     QWidget* makeCompressOptions();
     QWidget* makeTasksPage();
@@ -55,10 +64,11 @@ private:
     void pickDestination(bool compression);
     void refreshQueues();
     void refreshTasks(const QSet<int>& rows = {});
-    bool tasksPending_ = false;
+    bool tasksPending_ = false, wasPaused_ = false, wasCancelling_ = false;
     QSet<int> runningRows_;
     void syncOptions();
     void syncBusy();
+    void syncStartButtons();
     void syncQueueActions();
     void syncOutputAction();
     void syncStatus();
@@ -67,7 +77,6 @@ private:
     void run(ArchiveController::Operation operation);
     void openOutput();
     void filterSettings();
-    void alignPages();
     void refreshPasswords();
     void importPasswords();
     void removeSelectedPasswords();
@@ -79,33 +88,44 @@ private:
     void showUpgradeOnce();
 
     ArchiveController& controller_;
-    bool compact_, dialogOpen_ = false, synchronizing_ = false;
+    bool dialogOpen_ = false, synchronizing_ = false;
     QString page_ = QStringLiteral("extract");
     qint64 dismissedAt_ = 0;
     desktop::MagpieShell* shell_ = nullptr;
     QHBoxLayout* footer_ = nullptr;
     QLabel* status_ = nullptr;
     QListWidget *archives_ = nullptr, *sources_ = nullptr, *tasks_ = nullptr;
-    QStackedWidget *archiveQueue_ = nullptr, *sourceQueue_ = nullptr, *taskQueue_ = nullptr;
-    QLabel *archiveCount_ = nullptr, *sourceCount_ = nullptr;
+    desktop::QueueCard *archiveQueue_ = nullptr, *sourceQueue_ = nullptr;
+    QWidget* startRow_ = nullptr;
+    QPushButton *extractStart_ = nullptr, *compressStart_ = nullptr, *viewTasks_ = nullptr;
+    QLabel *mediaWarning_ = nullptr;
+    QStackedWidget *taskQueue_ = nullptr;
+    QFrame *progressCard_ = nullptr, *resultCard_ = nullptr;
+    QWidget *emptyTasks_ = nullptr, *historySpace_ = nullptr;
+    QLabel* historyTitle_ = nullptr;
+    QLabel *resultIcon_ = nullptr, *resultPercent_ = nullptr, *progressIcon_ = nullptr, *activeItem_ = nullptr;
+    QPushButton* backToInputs_ = nullptr;
+    QLabel *resultTitle_ = nullptr, *resultSummary_ = nullptr, *outputPath_ = nullptr;
+    QPushButton *openOutput_ = nullptr, *clearHistory_ = nullptr;
     desktop::SegmentedTabBar* taskFilter_ = nullptr;
     QLineEdit *extractDestination_ = nullptr, *compressDestination_ = nullptr;
     QLineEdit *extractPassword_ = nullptr, *compressPassword_ = nullptr, *archiveName_ = nullptr;
     QComboBox* volume_ = nullptr;
     desktop::SegmentedTabBar *format_ = nullptr, *level_ = nullptr, *extractMode_ = nullptr;
-    desktop::SegmentedTabBar *hideOnBlur_ = nullptr, *rememberGeometry_ = nullptr, *autoNested_ = nullptr;
+    QCheckBox *hideOnBlur_ = nullptr, *autoNested_ = nullptr, *animations_ = nullptr;
     QList<QWidget*> editable_;
     QPushButton *pause_ = nullptr, *cancel_ = nullptr, *cancelScan_ = nullptr;
-    QLabel *taskState_ = nullptr, *processed_ = nullptr, *speed_ = nullptr, *percent_ = nullptr, *jobs_ = nullptr;
+    QLabel *taskState_ = nullptr, *processed_ = nullptr, *speed_ = nullptr, *percent_ = nullptr, *eta_ = nullptr;
     QProgressBar* progress_ = nullptr;
     SpeedChart* chart_ = nullptr;
     QListWidget* passwordLists_ = nullptr;
     QStackedWidget* passwordQueue_ = nullptr;
     QLabel *passwordSummary_ = nullptr, *passwordError_ = nullptr;
     QPushButton* saveCurrentPassword_ = nullptr;
+    QPushButton* usePassword_ = nullptr;
     QPushButton *editPassword_ = nullptr, *removePassword_ = nullptr;
     desktop::SegmentedTabBar* autoPasswords_ = nullptr;
-    desktop::SegmentedTabBar* organizeMedia_ = nullptr;
+    QCheckBox* organizeMedia_ = nullptr;
     QLabel* updateStatus_ = nullptr;
     QPushButton* openNotes_ = nullptr;
     QComboBox *interval_ = nullptr, *channel_ = nullptr, *notesWhen_ = nullptr;

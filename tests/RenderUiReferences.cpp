@@ -13,11 +13,13 @@
 #include <QTemporaryDir>
 #include <QThread>
 #include <QTimer>
+#include <QPushButton>
+#include <QToolButton>
 
-// Use Windows' native font integration without opening or activating a desktop window.
+// Use the native platform's font integration without opening or activating a desktop window.
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
-    if (app.arguments().size() < 2 || QGuiApplication::platformName() != "windows") return 1;
+    if (app.arguments().size() < 2) return 1;
     QStandardPaths::setTestModeEnabled(true);
     app.setOrganizationName("7ZipContextTests"); app.setApplicationName("7ZipContextTests");
     ApplyArchiveTheme(app);
@@ -32,7 +34,9 @@ int main(int argc, char** argv) {
     if (!controller.addPasswordList(QStringLiteral("常用密码"), "preview-example-one\npreview-example-two", &notes)) return 8;
     const QHash<QString, QString> extraNotes{{"preview-example-one", QStringLiteral("同一密码的另一份来源")}};
     if (!controller.addPasswordList(QStringLiteral("工作资料"), "preview-example-one\npreview-example-three", &extraNotes)) return 8;
-    controller.rememberGeometry = false;
+    controller.darkTheme = true;
+    controller.organizeMedia = false;
+    controller.hideOnBlur = false;
     controller.addPaths({source.fileName()}, true);
     controller.archiveName = QStringLiteral("工作资料备份");
     controller.compression.format = L"zip";
@@ -41,26 +45,42 @@ int main(int argc, char** argv) {
     while (controller.busy() && timeout.elapsed() < 20000) { app.processEvents(); QThread::msleep(5); }
     if (controller.busy() || controller.tasks.isEmpty() || !controller.tasks.last().success) return 5;
     controller.addPaths({temporary.filePath(QStringLiteral("工作资料备份.zip"))}, false);
-    ArchiveWindow main(controller), popup(controller, true);
+    ArchiveWindow popup(controller);
+    popup.setAttribute(Qt::WA_DontShowOnScreen);
+    popup.show();
     QJsonArray captures;
     auto capture = [&](ArchiveWindow& window, const QString& page, QSize size, const QString& name) {
-        window.resize(size); window.navigate(page); window.ensurePolished();
+        window.resize(size);
+        if (!page.isEmpty()) window.navigate(page);
+        window.ensurePolished();
         QEventLoop settle; QTimer::singleShot(320, &settle, &QEventLoop::quit); settle.exec();
         const auto picture = window.grab();
         if (!picture.save(output + '/' + name + ".png")) return false;
-        if (!window.compact() && page == "general" &&
-            !window.grab(QRect(0, 0, window.width(), 420)).save(output + '/' + name + "-detail.png")) return false;
         captures.append(QJsonObject{{"file", name + ".png"}, {"logicalWidth", window.width()}, {"logicalHeight", window.height()},
             {"pixelWidth", picture.width()}, {"pixelHeight", picture.height()}, {"devicePixelRatio", picture.devicePixelRatio()}});
         return true;
     };
     for (const auto& page : {"extract", "compress", "tasks", "general", "passwords", "about"}) {
         const QString id = QString::fromLatin1(page);
-        if (!capture(main, id, {1100, 820}, "main-" + id)) return 6;
-        if (!capture(popup, id, {480, 700}, "tray-" + id)) return 6;
+        if (!capture(popup, id, {438, 651}, "tray-" + id)) return 6;
     }
-    if (!capture(main, "general", {1412, 1002}, "reference-size-settings")) return 6;
-    if (!capture(main, "compress", {820, 620}, "main-small")) return 6;
+    popup.navigate("extract");
+    popup.findChild<QPushButton*>("archiveSummary")->click();
+    if (!capture(popup, "extract", {438,651}, "tray-expanded")) return 6;
+    popup.findChild<QPushButton*>("archiveSummary")->click();
+    const std::pair<const char*,const char*> overlays[] = {
+        {"nav_settings", "tray-quick-settings"}, {"openPasswordLists", "tray-picker"}
+    };
+    for (const auto& entry : overlays) {
+        popup.findChild<QAbstractButton*>(entry.first)->click();
+        if (!capture(popup, {}, {438,651}, QString::fromLatin1(entry.second))) return 6;
+        popup.findChild<QToolButton*>("closeOverlay")->click();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    }
+    popup.findChild<QToolButton*>("appearance")->click();
+    if (!capture(popup, "extract", {438,651}, "tray-light")) return 6;
+    popup.findChild<QToolButton*>("appearance")->click();
+    if (!capture(popup, "compress", {400,580}, "tray-small")) return 6;
     QFile metadata(output + "/render-info.json");
     if (!metadata.open(QIODevice::WriteOnly)) return 7;
     metadata.write(QJsonDocument(QJsonObject{{"platform", QGuiApplication::platformName()}, {"qt", qVersion()},

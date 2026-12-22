@@ -56,12 +56,14 @@ protected:
     QSize minimumTabSizeHint(int index) const override { return tabSizeHint(index); }
     void paintEvent(QPaintEvent *) override {
         QPainter p(this); p.setRenderHint(QPainter::Antialiasing);
-        p.setPen(Qt::NoPen); p.setBrush(theme::RaisedColor(this));
-        p.drawRoundedRect(QRectF(rect()).adjusted(.5, .5, -.5, -.5), 7, 7);
+        p.setPen(QColor(theme::colors.divider)); p.setBrush(QColor(theme::colors.field));
+        p.drawRoundedRect(QRectF(rect()).adjusted(.5, .5, -.5, -.5), 6, 6);
         if (!IndicatorRect().isEmpty()) {
             p.save();
             if (!isEnabled()) p.setOpacity(.45);
-            motion::Thumb(p, IndicatorRect(), false, this);
+            p.setBrush(QColor(theme::colors.selected));
+            p.setPen(QColor(theme::colors.outline));
+            p.drawRoundedRect(IndicatorRect(), 5.5, 5.5);
             p.restore();
         }
         for (int index = 0; index < count(); ++index) {
@@ -74,8 +76,16 @@ protected:
             p.setPen(colors_[index]);
             auto label = segment.adjusted(7, 0, -7, 0);
             if (!tabIcon(index).isNull()) {
+                const auto span = std::min(label.width(), qreal(p.fontMetrics().horizontalAdvance(tabText(index)) + 23));
+                label.setLeft(label.center().x() - span / 2);
+                label.setWidth(span);
                 const QRect iconRect(qRound(label.left()), qRound(label.center().y() - 8), 16, 16);
-                tabIcon(index).paint(&p, iconRect, Qt::AlignCenter, isTabEnabled(index) ? QIcon::Normal : QIcon::Disabled);
+                auto image = tabIcon(index).pixmap(iconRect.size(), devicePixelRatioF());
+                QPainter tint(&image);
+                tint.setCompositionMode(QPainter::CompositionMode_SourceIn);
+                tint.fillRect(image.rect(), colors_[index]);
+                tint.end();
+                p.drawPixmap(iconRect, image);
                 label.setLeft(label.left() + 22);
             }
             p.drawText(label, Qt::AlignCenter, p.fontMetrics().elidedText(tabText(index), Qt::ElideRight, qRound(label.width())));
@@ -91,7 +101,7 @@ protected:
     void hideEvent(QHideEvent *event) override { QTabBar::hideEvent(event); CancelPress(); snap(); }
     void changeEvent(QEvent *event) override {
         QTabBar::changeEvent(event);
-        if (event->type() == QEvent::EnabledChange) { if (!isEnabled()) CancelPress(); UpdateColors(); }
+        if (event->type() == QEvent::EnabledChange || event->type() == QEvent::PaletteChange || event->type() == QEvent::StyleChange) { if (!isEnabled()) CancelPress(); UpdateColors(); }
     }
     void tabLayoutChange() override { if (currentIndex() == selected_) snap(); }
     void mousePressEvent(QMouseEvent *event) override {
@@ -137,8 +147,11 @@ protected:
     }
 private:
     QColor TargetColor(int index) const {
-        return !isEnabled() || !isTabEnabled(index) ? QColor("#56565f") : index == currentIndex() ? QColor(theme::Text)
-                      : index == hovered_ ? QColor("#b9b9c1") : theme::MutedColor(this);
+        if (!isEnabled() || !isTabEnabled(index))
+            return index == currentIndex() ? theme::Blend(QColor(theme::colors.accent), QColor(theme::colors.field), .32)
+                                           : QColor(theme::colors.quiet);
+        return index == currentIndex() ? QColor(theme::colors.accent)
+                      : index == hovered_ ? QColor(theme::colors.text) : QColor(theme::colors.muted);
     }
     void UpdateColors() {
         for (int index = 0; index < count(); ++index) {
@@ -160,7 +173,7 @@ private:
         motion::Animate(*a, PressScale(index), to, motion::PressMs);
     }
     void CancelPress() { if (pressed_ >= 0) SetPress(pressed_, false); pressed_ = -1; }
-    QRectF segmentRect(int index) const { return index >= 0 && index < count() && isTabVisible(index) ? QRectF(tabRect(index)).adjusted(2, 2, -2, -2) : QRectF{}; }
+    QRectF segmentRect(int index) const { return index >= 0 && index < count() && isTabVisible(index) ? QRectF(tabRect(index)).adjusted(.5, .5, -.5, -.5) : QRectF{}; }
     QRectF target() const { return segmentRect(currentIndex()); }
     void snap() { animation_.stop(); selected_ = currentIndex(); indicator_ = target(); update(); }
     QVariantAnimation animation_;

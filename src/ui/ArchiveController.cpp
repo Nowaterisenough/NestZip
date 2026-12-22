@@ -55,10 +55,11 @@ ArchiveController::ArchiveController(QObject *parent, const QString& passwordSto
     QSettings preferences(PreferencesFile(), QSettings::IniFormat);
     // Earlier versions saved auto-hide as a default, including when unrelated settings changed.
     hideOnBlur = preferences.value("Window/TrayAutoHide", false).toBool();
-    rememberGeometry = preferences.value("Window/RememberGeometry", true).toBool();
+    darkTheme = preferences.value("Window/DarkTheme", true).toBool();
+    animations = preferences.value("Window/Animations", true).toBool();
     autoPasswords = preferences.value("Passwords/AutoTry", true).toBool();
     autoNested = preferences.value("Extraction/AutoNested", true).toBool();
-    organizeMedia = preferences.value("Extraction/OrganizeMedia", true).toBool();
+    organizeMedia = preferences.value("Extraction/OrganizeMedia", false).toBool();
     if (!passwords_.load(passwordError_)) status_ = passwordError_;
     connect(this, &ArchiveController::tasksChanged, this, [this] { publishTasks(0); });
     timer_.setInterval(250);
@@ -130,16 +131,20 @@ void ArchiveController::savePreferences() {
     QSettings preferences(PreferencesFile(), QSettings::IniFormat);
     preferences.setValue("Window/TrayAutoHide", hideOnBlur);
     preferences.remove("Window/HideOnBlur");
-    preferences.setValue("Window/RememberGeometry", rememberGeometry);
+    preferences.setValue("Window/DarkTheme", darkTheme);
+    preferences.setValue("Window/Animations", animations);
     preferences.setValue("Passwords/AutoTry", autoPasswords);
     preferences.setValue("Extraction/AutoNested", autoNested);
     preferences.setValue("Extraction/OrganizeMedia", organizeMedia);
 }
-QByteArray ArchiveController::windowGeometry() const {
-    return QSettings(PreferencesFile(), QSettings::IniFormat).value("Window/Geometry").toByteArray();
-}
-void ArchiveController::saveWindowGeometry(const QByteArray& geometry) {
-    if (rememberGeometry) QSettings(PreferencesFile(), QSettings::IniFormat).setValue("Window/Geometry", geometry);
+void ArchiveController::clearTaskHistory() {
+    if (busy()) return;
+    tasks.clear();
+    batchSucceeded_ = false;
+    batchTitle_.clear(); batchSummary_.clear();
+    speeds_.clear();
+    setStatus({});
+    publishTasks(0);
 }
 
 bool ArchiveController::savePasswordLists(const QList<PasswordList>& lists) {
@@ -399,8 +404,16 @@ void ArchiveController::clear(bool compress) {
     if (busy()) return;
     if (compress) sources.clear(); else { scanCache_ = {}; archives.clear(); mediaInputs.clear(); ignoredInputFiles.clear(); discoveredInputFiles.clear(); associatedInputFiles.clear(); }
     emit queueChanged();
-    setStatus(QStringLiteral("队列已清空"));
+    setStatus(QStringLiteral("队列已清空"), StatusKind::QueueSummary);
 }
+void ArchiveController::restoreQueue(const QStringList& paths, bool compress) {
+    if (busy() || paths.isEmpty()) return;
+    if (!compress) { queuePaths(paths, false, true); return; }
+    sources = paths;
+    emit queueChanged();
+    setStatus({}, StatusKind::QueueSummary);
+}
+
 void ArchiveController::rescan() {
     if (busy()) return;
     queuePaths(queuedInputPaths(), false, true);
@@ -483,6 +496,7 @@ bool ArchiveController::start(Operation operation, int selected) {
     auto secret = extractPassword; const bool separate = subfolder || organizeMedia;
     const bool sortMedia = organizeMedia, nested = autoNested || organizeMedia;
     const auto lists = passwords_.lists(); const auto matches = passwordMatches_; const bool useLists = autoPasswords;
+    lastOperation_ = operation;
     busy_ = true; paused_ = false; cancelled_ = false;
     completed_ = 0; total_ = 0; jobIndex_ = 0;
     extractionDepth_ = 0;
@@ -952,7 +966,15 @@ void ArchiveController::finish(Result result) {
     if (result.extraction) message += QStringLiteral(" · %1 个视频 · %2 张图片").arg(videoFiles.size()).arg(imageFiles.size());
     if (result.cleanedFiles) message += QStringLiteral(" · 已清理 %1 个中间文件").arg(result.cleanedFiles);
     if (result.removedOtherFiles) message += QStringLiteral(" · 已清理 %1 个其他文件").arg(result.removedOtherFiles);
-    setStatus(message);
+    batchSucceeded_ = !cancelled_ && success > 0 && !failed && !affected;
+    batchSummary_ = cancelled_ ? QStringLiteral("已完成 %1 项").arg(success) : message;
+    if (batchSucceeded_ && lastOperation_ == Operation::Compress) {
+        batchSummary_ = QStringLiteral("%1 项 · %2").arg(sources.size()).arg(result.tasks.first().name);
+    }
+    const auto action = result.tasks.isEmpty() ? QStringLiteral("任务") : result.tasks.first().action;
+    batchTitle_ = cancelled_ ? QStringLiteral("任务已取消") :
+        batchSucceeded_ ? action + QStringLiteral("完成") : QStringLiteral("有任务未完成");
+    setStatus(message, StatusKind::TaskResult);
     if (result.extraction || !result.corrections.empty()) emit queueChanged();
     publishTasks(first);
     emit progressChanged(); emit busyChanged();

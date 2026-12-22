@@ -11,6 +11,9 @@ using FileHandler = std::function<void(const QStringList&)>;
 @end
 
 @implementation ArchiveServices
+- (void)reopen:(NSAppleEventDescriptor*)event reply:(NSAppleEventDescriptor*)reply {
+    if (handler) handler({});
+}
 - (void)receive:(NSPasteboard*)pasteboard operation:(QString)operation error:(NSString**)error {
     NSArray* files = [pasteboard readObjectsForClasses:@[[NSURL class]]
         options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}];
@@ -34,6 +37,8 @@ using FileHandler = std::function<void(const QStringList&)>;
 void SetFinderServices(FileHandler handler) {
     static ArchiveServices* provider;
     if (!handler) {
+        [NSAppleEventManager.sharedAppleEventManager removeEventHandlerForEventClass:kCoreEventClass
+            andEventID:kAEReopenApplication];
         NSApp.servicesProvider = nil;
         provider = nil;
         return;
@@ -41,4 +46,6 @@ void SetFinderServices(FileHandler handler) {
     provider = [ArchiveServices new];
     provider->handler = std::move(handler);
     NSApp.servicesProvider = provider;
+    [NSAppleEventManager.sharedAppleEventManager setEventHandler:provider andSelector:@selector(reopen:reply:)
+        forEventClass:kCoreEventClass andEventID:kAEReopenApplication];
 }

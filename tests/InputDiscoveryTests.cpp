@@ -205,28 +205,23 @@ private slots:
         QVERIFY(controller.status().contains(QStringLiteral("取消")));
     }
     void dropWaitsForStartThenOrganizesEverything_data() {
-        QTest::addColumn<bool>("compact"); QTest::addColumn<bool>("folder");
-        QTest::newRow("main-folder") << false << true;
-        QTest::newRow("main-files") << false << false;
-        QTest::newRow("tray-folder") << true << true;
-        QTest::newRow("tray-files") << true << false;
+        QTest::addColumn<bool>("folder");
+        QTest::newRow("tray-folder") << true;
+        QTest::newRow("tray-files") << false;
     }
     void dropWaitsForStartThenOrganizesEverything() {
-        QFETCH(bool, compact); QFETCH(bool, folder);
+        QFETCH(bool, folder);
         QTemporaryDir temp; const auto input = temp.filePath("drop");
         QVERIFY(Write(temp.filePath("fixture/video.mp4"), "packed-video"));
         QVERIFY(Pack({temp.filePath("fixture/video.mp4")}, input + "/archive.7z"));
         QVERIFY(Write(input + "/photo.png", QByteArray::fromHex("89504e470d0a1a0a") + "photo"));
         QVERIFY(Write(input + "/help.pdf", "%PDF-1.7\nnotes"));
-        ArchiveController controller(nullptr, temp.filePath("passwords.dat")); controller.rememberGeometry = false; controller.organizeMedia = true; controller.hideOnBlur = false;
-        controller.extractDestination = temp.filePath("output"); ArchiveWindow main(controller), popup(controller, true);
-        auto& window = compact ? popup : main;
-        if (compact) {
-            popup.toggleAtTray(QRect(100, 100, 24, 24));
-            QEvent leave(QEvent::Leave), deactivate(QEvent::WindowDeactivate);
-            QApplication::sendEvent(&popup, &leave); QApplication::sendEvent(&popup, &deactivate);
-            QTest::qWait(20); QVERIFY(popup.isVisible());
-        } else window.show();
+        ArchiveController controller(nullptr, temp.filePath("passwords.dat")); controller.organizeMedia = true; controller.hideOnBlur = false;
+        controller.extractDestination = temp.filePath("output"); ArchiveWindow window(controller);
+        window.toggleAtTray(QRect(100, 100, 24, 24));
+        QEvent leave(QEvent::Leave), deactivate(QEvent::WindowDeactivate);
+        QApplication::sendEvent(&window, &leave); QApplication::sendEvent(&window, &deactivate);
+        QTest::qWait(20); QVERIFY(window.isVisible());
         QMimeData mime; QList<QUrl> urls;
         if (folder) urls.append(QUrl::fromLocalFile(input));
         else for (const auto& path : QDir(input).entryInfoList(QDir::Files)) urls.append(QUrl::fromLocalFile(path.absoluteFilePath()));
@@ -239,7 +234,7 @@ private slots:
         QApplication::sendEvent(&window, &drop); QVERIFY(drop.isAccepted()); QVERIFY(controller.scanningInputs());
         QCOMPARE(window.currentPage(), QStringLiteral("extract"));
         QTRY_VERIFY_WITH_TIMEOUT(!controller.busy(), 20000);
-        QCOMPARE(main.findChild<QListWidget*>("archiveList")->count(), 2); QCOMPARE(popup.findChild<QListWidget*>("archiveList")->count(), 2);
+        QCOMPARE(window.findChild<QListWidget*>("archiveList")->count(), 2);
         QVERIFY(controller.tasks.isEmpty()); QVERIFY(controller.videoFiles.isEmpty());
         QVERIFY(!QFileInfo::exists(controller.extractDestination));
         QVERIFY(QFileInfo::exists(input + "/help.pdf"));

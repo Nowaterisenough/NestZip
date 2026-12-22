@@ -5,7 +5,7 @@
 #include <QList>
 #include <QStringList>
 
-struct MediaInputGroup { QString directory, name; QStringList files; };
+struct MediaInputGroup { QString directory, name; QStringList files; uint64_t bytes = 0; };
 struct DiscoveredInputs {
     std::vector<ArchivePlan> archives;
     QList<MediaInputGroup> media;

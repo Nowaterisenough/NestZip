@@ -38,7 +38,7 @@ class ArchiveController final : public QObject {
     Q_OBJECT
 public:
     enum class Operation { Extract, Compress, Test, Correct };
-    enum class StatusKind { Message, QueueSummary, PasswordSaved };
+    enum class StatusKind { Message, QueueSummary, PasswordSaved, TaskResult };
     explicit ArchiveController(QObject *parent = nullptr, const QString& passwordStoragePath = {});
     ~ArchiveController() override;
 
@@ -62,10 +62,10 @@ public:
     QString extractDestination, compressDestination, extractPassword, compressPassword;
     QString archiveName = QStringLiteral("Archive"), volumeSize;
     CompressionOptions compression;
-    bool subfolder = true, hideOnBlur = false, rememberGeometry = true;
+    bool subfolder = true, hideOnBlur = false, darkTheme = true, animations = true;
     bool autoPasswords = true;
     bool autoNested = true;
-    bool organizeMedia = true;
+    bool organizeMedia = false;
     unsigned extractionDepth() const { return extractionDepth_; }
     const PasswordLibrary& passwordLibrary() const { return passwords_; }
     const QString& passwordLibraryError() const { return passwordError_; }
@@ -92,6 +92,10 @@ public:
     bool scanningInputs() const { return scanning_; }
     bool paused() const { return paused_; }
     bool cancelling() const { return cancelled_; }
+    Operation lastOperation() const { return lastOperation_; }
+    bool batchSucceeded() const { return batchSucceeded_; }
+    QString batchTitle() const { return batchTitle_; }
+    QString batchSummary() const { return batchSummary_; }
     QString status() const { return status_; }
     StatusKind statusKind() const { return statusKind_; }
     uint64_t completed() const { return completed_; }
@@ -115,8 +119,9 @@ public:
     void setStatus(const QString& text, StatusKind kind = StatusKind::Message);
     void notifyOptions();
     void savePreferences();
-    QByteArray windowGeometry() const;
-    void saveWindowGeometry(const QByteArray& geometry);
+    void clearTaskHistory();
+    QStringList queuedInputPaths() const;
+    void restoreQueue(const QStringList& paths, bool compress);
 
 signals:
     void queueChanged();
@@ -151,7 +156,6 @@ private:
     QList<quint8> outcomes_;
     int successes_ = 0, failures_ = 0;
     void applyDiscoveredInputs(DiscoveredInputs inputs);
-    QStringList queuedInputPaths() const;
     bool savePasswordLists(const QList<PasswordList>& lists);
     enum class Phase { Idle, InputScanning, Opening, Passwords, Extracting, Scanning, Cleaning, Organizing, CopyingMedia, Testing, Correcting, Compressing };
     std::atomic<Phase> phase_{Phase::Idle};
@@ -175,6 +179,8 @@ private:
     double speed_ = 0;
     QList<double> speeds_;
     std::chrono::steady_clock::time_point sampledAt_;
-    QString status_;
+    Operation lastOperation_ = Operation::Extract;
+    bool batchSucceeded_ = false;
+    QString status_, batchTitle_, batchSummary_;
     StatusKind statusKind_ = StatusKind::Message;
 };

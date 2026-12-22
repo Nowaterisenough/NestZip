@@ -108,6 +108,7 @@ DiscoveredInputs DiscoverInputs(const QStringList& paths, ProgressCallback progr
         const auto directory = QFileInfo(file).absolutePath(); auto& group = groups[Key(directory)];
         group.directory = directory; group.name = QFileInfo(directory).fileName();
         if (group.name.isEmpty()) group.name = QStringLiteral("媒体文件"); group.files.append(file);
+        group.bytes += static_cast<uint64_t>(std::max<qint64>(0, QFileInfo(file).size()));
     }
     for (const auto& group : groups) result.media.append(group);
     for (const auto& file : scan.ignored) {

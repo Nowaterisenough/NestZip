@@ -21,7 +21,7 @@ void DarkStyle::drawPrimitive(PrimitiveElement element, const QStyleOption *opti
         return;
     }
     const auto center = QRectF(option->rect).center();
-    const auto color = option->state & State_Enabled ? QColor(desktop::theme::Muted) : QColor("#777e8d");
+    const auto color = option->state & State_Enabled ? QColor(desktop::theme::colors.muted) : QColor("#777e8d");
     const qreal direction = up ? -1.0 : 1.0;
     painter->save();
     painter->setRenderHint(QPainter::Antialiasing);
@@ -36,23 +36,23 @@ void DarkStyle::drawPrimitive(PrimitiveElement element, const QStyleOption *opti
 void DarkStyle::polish(QPalette &palette)
 {
     namespace theme = desktop::theme;
-    palette.setColor(QPalette::Window, QColor(theme::Canvas));
-    palette.setColor(QPalette::WindowText, QColor(theme::Text));
-    palette.setColor(QPalette::Base, QColor(theme::Field));
-    palette.setColor(QPalette::AlternateBase, QColor(theme::Surface));
-    palette.setColor(QPalette::ToolTipBase, QColor(theme::Raised));
-    palette.setColor(QPalette::ToolTipText, QColor(theme::Text));
-    palette.setColor(QPalette::Text, QColor(theme::Text));
-    palette.setColor(QPalette::PlaceholderText, QColor(theme::Muted));
-    palette.setColor(QPalette::Button, QColor(theme::Raised));
-    palette.setColor(QPalette::ButtonText, QColor(theme::Text));
+    palette.setColor(QPalette::Window, QColor(theme::colors.canvas));
+    palette.setColor(QPalette::WindowText, QColor(theme::colors.text));
+    palette.setColor(QPalette::Base, QColor(theme::colors.field));
+    palette.setColor(QPalette::AlternateBase, QColor(theme::colors.surface));
+    palette.setColor(QPalette::ToolTipBase, QColor(theme::colors.raised));
+    palette.setColor(QPalette::ToolTipText, QColor(theme::colors.text));
+    palette.setColor(QPalette::Text, QColor(theme::colors.text));
+    palette.setColor(QPalette::PlaceholderText, QColor(theme::colors.muted));
+    palette.setColor(QPalette::Button, QColor(theme::colors.raised));
+    palette.setColor(QPalette::ButtonText, QColor(theme::colors.text));
     palette.setColor(QPalette::BrightText, QColor("#ffffff"));
-    palette.setColor(QPalette::Link, theme::DefaultAccent());
-    palette.setColor(QPalette::Accent, theme::DefaultAccent());
-    palette.setColor(QPalette::Highlight, QColor(theme::Selection));
+    palette.setColor(QPalette::Link, QColor(theme::colors.accent));
+    palette.setColor(QPalette::Accent, QColor(theme::colors.accent));
+    palette.setColor(QPalette::Highlight, QColor(theme::colors.blue));
     palette.setColor(QPalette::HighlightedText, QColor("#ffffff"));
     for (const auto role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText})
-        palette.setColor(QPalette::Disabled, role, QColor("#8a909e"));
+        palette.setColor(QPalette::Disabled, role, QColor(theme::colors.quiet));
 
     QProxyStyle::polish(palette);
 }
@@ -68,16 +68,4 @@ void DarkStyle::polish(QApplication *app)
 
     desktop::type::InstallFallbacks();
     app->setFont(desktop::type::Body());
-
-    // 设置全局样式表，包括 ToolTip 样式
-    app->setStyleSheet(app->styleSheet() + R"(
-        QToolTip {
-            border: 1px solid #333339;
-            border-radius: 6px;
-            background-color: #232327;
-            color: #ededf1;
-            padding: 7px 9px;
-            font-size: 12px;
-        }
-    )");
 }
