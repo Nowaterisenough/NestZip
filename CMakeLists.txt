@@ -335,6 +335,8 @@ qt_add_library(ArchiveUi STATIC
     src/ui/UpdateManager.cpp src/ui/UpdateManager.h
     src/ui/theme/dark_style.cpp src/ui/theme/dark_style.h
 )
+qt_add_resources(ArchiveUi tray_art PREFIX "/art" BASE "src/ui/art" FILES
+    src/ui/art/NestZip.svg src/ui/art/NestZip-tray.svg)
 set_target_properties(ArchiveUi PROPERTIES AUTOMOC ON)
 target_include_directories(ArchiveUi PUBLIC src "${CMAKE_BINARY_DIR}/generated")
 target_link_libraries(ArchiveUi PUBLIC Qt6::Widgets Qt6::Svg Qt6::Network ReleaseWidgets)
@@ -500,7 +502,7 @@ install(FILES scripts/install.ps1 scripts/uninstall.ps1 DESTINATION .)
 install(FILES installer/register.ps1 installer/unregister.ps1 DESTINATION .)
 install(FILES scripts/Apply-Update.ps1 DESTINATION .)
 install(FILES Package/AppxManifest.xml DESTINATION .)
-install(DIRECTORY Package/Assets DESTINATION .)
+install(DIRECTORY Package/Assets DESTINATION . PATTERN "*.icns" EXCLUDE)
 install(DIRECTORY licenses DESTINATION .)
 qt_generate_deploy_app_script(TARGET 7ZipContextApp OUTPUT_SCRIPT qt_deploy_script NO_UNSUPPORTED_PLATFORM_ERROR)
 install(CODE "

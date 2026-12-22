@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="1024" height="1024" role="img" aria-label="NestZip">
+<defs>
+  <linearGradient id="nn-inset" x1="0" y1="0" x2=".4" y2="1">
+    <stop stop-color="#006afa"/><stop offset=".3" stop-color="#0041b5"/><stop offset=".72" stop-color="#001b63"/><stop offset="1" stop-color="#0058d1"/>
+  </linearGradient>
+  <linearGradient id="nn-depth" x1="0" y1="1" x2=".9" y2="0">
+    <stop stop-color="#0050cb"/><stop offset=".6" stop-color="#002a7e"/><stop offset="1" stop-color="#001853"/>
+  </linearGradient>
+  <linearGradient id="nn-tab" x1=".52" y1="0" x2=".49" y2=".86">
+    <stop stop-color="#bbf1ff"/><stop offset=".1" stop-color="#99e2ff"/><stop offset=".46" stop-color="#67c8ff"/><stop offset="1" stop-color="#1593ed"/>
+  </linearGradient>
+  <linearGradient id="nn-inner" x1=".67" y1="0" x2=".33" y2="1">
+    <stop stop-color="#b1f4ff"/><stop offset=".18" stop-color="#6ee5ff"/><stop offset=".61" stop-color="#42c7ff"/><stop offset="1" stop-color="#0090f6"/>
+  </linearGradient>
+  <linearGradient id="nn-face" x1=".58" y1="0" x2=".36" y2=".99">
+    <stop stop-color="#04baff"/><stop offset=".21" stop-color="#008fff"/><stop offset=".67" stop-color="#0071fe"/><stop offset="1" stop-color="#0053e8"/>
+  </linearGradient>
+  <linearGradient id="nn-shine" x1=".55" y1="0" x2=".45" y2=".82">
+    <stop stop-color="#bbfbff"/><stop offset=".66" stop-color="#6de1ff"/><stop offset="1" stop-color="#32baff" stop-opacity="0"/>
+  </linearGradient>
+</defs>
+<path fill="url(#nn-inset)" d="M2 14Q2 8.4 8 8.4L55 11C60.5 11 62 13.4 62 17.5V54L48 55 29 42 17.5 59H6Z"/>
+<path fill="url(#nn-depth)" d="M15 33 18 35 30 47.2 18.7 58.6Q17.7 60 15.5 60H12Z"/>
+<path fill="url(#nn-tab)" d="M7.8 18V8.6A4.6 4.6 0 0 1 12.4 4H26Q28 4 29.2 5.4L32.1 8.5Q32.7 9.2 33.6 9.2H51Q55.3 9.2 55.3 13.5V19L33.4 26Z"/>
+<path fill="url(#nn-inner)" d="M8.2 16.8V14.3Q8.2 9.1 13.1 9.1H24.6Q26.2 9.1 27.6 10.6L30.6 13.6Q31.1 14.1 32.2 14.1H51.2Q54.4 14.1 55.1 16.6L45.6 21.8 33.4 30Z"/>
+<path fill="url(#nn-face)" d="M2 14.2C2 11.7 3.1 9.8 5.5 8.9 1.8 10.7 5.8 12.4 10 12.4H17.8Q19.1 12.4 20.2 13.5L45.4 39.6V23.2Q45.4 21.5 46.9 20.7L57.8 14.9Q61.6 12.9 57.4 11.4 62 12.2 62 17.5V55.6Q62 60 57.6 60H40.5Q39.5 60 38.7 59.2L18.6 37.9V58.3Q18.6 60 16.8 60H6.1Q2 60 2 55.9Z"/>
+<g fill="none" stroke-width=".31" stroke-linecap="round">
+  <path stroke="#e1faff" opacity=".64" d="M8 7.5Q9 4.2 12.4 4.2H26Q28 4.2 29.1 5.55L32 8.65Q32.7 9.35 33.6 9.35H51Q54.3 9.35 55 12.6"/>
+  <path stroke="#ddfaff" opacity=".7" d="M8.8 11.9Q10.1 9.3 13.1 9.3H24.6Q26.2 9.3 27.5 10.7L30.5 13.7Q31.1 14.25 32.2 14.25H51.2Q54.2 14.25 54.95 16.3"/>
+  <path stroke="url(#nn-shine)" d="M4 10.6C3.9 11.8 6.6 12.55 10 12.55H17.8Q19.1 12.55 20.1 13.65L45.3 39.8M45.55 39.1V23.2Q45.55 21.6 47 20.85L57.9 15Q60 13.9 59.4 12.8"/>
+</g>
+</svg>

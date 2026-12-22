@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="1024" height="1024" role="img" aria-label="NestZip">
+<defs>
+  <linearGradient id="nn-inset" x1="0" y1="0" x2=".4" y2="1">
+    <stop stop-color="#006afa"/><stop offset=".3" stop-color="#0041b5"/><stop offset=".72" stop-color="#001b63"/><stop offset="1" stop-color="#0058d1"/>
+  </linearGradient>
+  <linearGradient id="nn-depth" x1="0" y1="1" x2=".9" y2="0">
+    <stop stop-color="#0050cb"/><stop offset=".6" stop-color="#002a7e"/><stop offset="1" stop-color="#001853"/>
+  </linearGradient>
+  <linearGradient id="nn-tab" x1=".52" y1="0" x2=".49" y2=".86">
+    <stop stop-color="#bbf1ff"/><stop offset=".1" stop-color="#99e2ff"/><stop offset=".46" stop-color="#67c8ff"/><stop offset="1" stop-color="#1593ed"/>
+  </linearGradient>
+  <linearGradient id="nn-inner" x1=".67" y1="0" x2=".33" y2="1">
+    <stop stop-color="#b1f4ff"/><stop offset=".18" stop-color="#6ee5ff"/><stop offset=".61" stop-color="#42c7ff"/><stop offset="1" stop-color="#0090f6"/>
+  </linearGradient>
+  <linearGradient id="nn-face" x1=".58" y1="0" x2=".36" y2=".99">
+    <stop stop-color="#04baff"/><stop offset=".21" stop-color="#008fff"/><stop offset=".67" stop-color="#0071fe"/><stop offset="1" stop-color="#0053e8"/>
+  </linearGradient>
+  <linearGradient id="nn-shine" x1=".55" y1="0" x2=".45" y2=".82">
+    <stop stop-color="#bbfbff"/><stop offset=".66" stop-color="#6de1ff"/><stop offset="1" stop-color="#32baff" stop-opacity="0"/>
+  </linearGradient>
+</defs>
+<path fill="#003082" d="M2 14Q2 8.2 8 8.2L55 11Q62 11 62 17V55H44L31 46 17 60H7Q2 60 2 55Z"/>
+<path fill="#acf0ff" d="M8 18V8Q8 3 13 3H26Q28 3 30 5L33 8H51Q56 8 56 13V20L30 28Z"/>
+<path fill="#45caff" d="M8 17Q8 9 13 9H24Q26 9 28 11L31 14H51Q55 14 56 17L45 22 34 30Z"/>
+<path fill="url(#nn-face)" d="M2 15Q2 11 5 9.6Q2 13 10 13H17Q19 13 21 15L46 41V23Q46 21.6 48 20.6L58 15Q61 13.5 58.5 12 62 13 62 17V56Q62 60 58 60H41Q39.5 60 38 58.5L18 37V58Q18 60 16 60H6Q2 60 2 56Z"/>
+</svg>

@@ -5,13 +5,13 @@
 #include <QDir>
 #include <QSaveFile>
 
-// Export the application's existing painted mark; no desktop window is created.
+// Export the application's bundled vector mark; no desktop window is created.
 int main(int argc, char** argv) {
     QGuiApplication application(argc, argv);
     if (application.arguments().size() != 2) return 1;
     QDir output(application.arguments()[1]); if (!QDir().mkpath(output.absolutePath())) return 2;
     const auto icon = ArchiveIcon();
-    const QList<int> sizes{16, 20, 24, 32, 40, 48, 64, 128, 256};
+    const QList<int> sizes{16, 20, 24, 32, 40, 48, 64, 96, 128, 256};
     QList<QByteArray> frames;
     for (const auto size : sizes) {
         const auto image = icon.pixmap(QSize(size, size), 1.0).toImage();

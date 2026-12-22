@@ -1,4 +1,5 @@
 #include "ArchiveWindow.h"
+#include <QSvgRenderer>
 #include "notes_dialog.h"
 #include "theme/dark_style.h"
 #include "theme/magpie_shell.h"
@@ -347,46 +348,28 @@ void ApplyArchiveTheme(QApplication& app) {
     app.setStyleSheet(app.styleSheet() + theme::WorkbenchStyleSheet(MagpieAccent()) + ShellStyle() + desktop::type::StyleSheet());
 }
 QIcon ArchiveIcon(bool tray) {
-    QPainterPath z;
-    z.moveTo(8, 5);
-    z.lineTo(19.3, 5);
-    z.quadTo(20.6, 5, 19.65, 5.95);
-    z.lineTo(4.35, 18.05);
-    z.quadTo(3.4, 19, 4.7, 19);
-    z.lineTo(16, 19);
-
-    QIcon icon;
-    for (const int size : {16, 20, 24, 32, 40, 44, 48, 50, 64, 128, 150, 256, 1024}) {
-        if (tray && size > 64) break;
-        // Supersample the small rings and diagonals at taskbar sizes.
-        const int pixels = size <= 256 ? size * 4 : size;
-        QImage image(pixels, pixels, QImage::Format_ARGB32_Premultiplied);
-        image.fill(Qt::transparent);
-        QPainter painter(&image);
-        painter.setRenderHint(QPainter::Antialiasing);
-        if (tray) {
-            painter.scale(pixels / 24.0, pixels / 24.0);
-        } else {
-            painter.scale(pixels / 64.0, pixels / 64.0);
-            painter.setPen(QPen(QColor("#454851"), 3));
-            painter.setBrush(QColor("#f5f5f7"));
-            painter.drawRoundedRect(QRectF(1.5, 1.5, 61, 61), 14.5, 14.5);
-            painter.translate(8, 8);
-            painter.scale(2, 2);
+    static const auto render = [](bool small) {
+        QIcon icon;
+        QSvgRenderer regular(QStringLiteral(":/art/NestZip.svg"));
+        QSvgRenderer compact(QStringLiteral(":/art/NestZip-tray.svg"));
+        for (int size : {16, 20, 24, 32, 40, 44, 48, 50, 64, 96, 128, 150, 256, 512, 1024}) {
+            if (small && size > 64) break;
+            const int pixels = size <= 256 ? size * 4 : size;
+            QImage image(pixels, pixels, QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::transparent);
+            QPainter painter(&image);
+            (small || size <= 32 ? compact : regular).render(&painter);
+            painter.end();
+            icon.addPixmap(QPixmap::fromImage(image.scaled(size, size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)));
         }
-        painter.setBrush(Qt::NoBrush);
-        painter.setPen(QPen(QColor(tray ? "#8e8e93" : "#303238"), tray ? 1.7 : 2.2,
-                            Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        painter.drawEllipse(QPointF(5.5, 5), 2.5, 2.5);
-        painter.drawEllipse(QPointF(18.5, 19), 2.5, 2.5);
-        painter.drawPath(z);
-        painter.end();
-        icon.addPixmap(QPixmap::fromImage(image.scaled(size, size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)));
+        return icon;
+    };
+    if (tray) {
+        static const QIcon mark = render(true);
+        return mark;
     }
-#ifdef Q_OS_MACOS
-    icon.setIsMask(tray);
-#endif
-    return icon;
+    static const QIcon app = render(false);
+    return app;
 }
 
 ArchiveWindow::ArchiveWindow(ArchiveController& controller, bool compact) : controller_(controller), compact_(compact) {

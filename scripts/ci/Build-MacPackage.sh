@@ -12,14 +12,10 @@ trap 'rm -rf "$work"' EXIT
 bundle="$work/NestZip.app"
 ditto "$source_app" "$bundle"
 resources="$bundle/Contents/Resources"
-mkdir -p "$resources/licenses" "$work/AppIcon.iconset"
+mkdir -p "$resources/licenses"
 cp "$repo/LICENSE" "$repo/licenses/JX3DPS-MIT.txt" "$resources/licenses/"
 cp "$repo/3rd/7zip/DOC/"{License,copying,unRarLicense}.txt "$resources/licenses/"
-for size in 16 32 128 256 512; do
-    sips -z "$size" "$size" "$repo/Package/Assets/icon.png" --out "$work/AppIcon.iconset/icon_${size}x${size}.png" >/dev/null
-    sips -z "$((size * 2))" "$((size * 2))" "$repo/Package/Assets/icon.png" --out "$work/AppIcon.iconset/icon_${size}x${size}@2x.png" >/dev/null
-done
-iconutil -c icns "$work/AppIcon.iconset" -o "$resources/AppIcon.icns"
+test -s "$resources/AppIcon.icns"
 mkdir -p "$bundle/Contents/Helpers"
 install -m 755 "$updater" "$bundle/Contents/Helpers/NestZipUpdate"
 codesign --force --sign - "$bundle/Contents/Helpers/NestZipUpdate"
