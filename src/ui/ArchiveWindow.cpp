@@ -433,17 +433,17 @@ void ApplyArchiveTheme(QApplication& app) {
 }
 
 QIcon ArchiveIcon(bool tray) {
-    static const auto render = [](bool small) {
+    static const auto render = [](bool forTray) {
         QIcon icon;
         QSvgRenderer regular(QStringLiteral(":/art/NestZip.svg"));
         QSvgRenderer compact(QStringLiteral(":/art/NestZip-tray.svg"));
         for (int size : {16, 20, 24, 32, 40, 44, 48, 50, 64, 96, 128, 150, 256, 512, 1024}) {
-            if (small && size > 64) break;
+            if (forTray && size > 64) break;
             const int pixels = size <= 256 ? size * 4 : size;
             QImage image(pixels, pixels, QImage::Format_ARGB32_Premultiplied);
             image.fill(Qt::transparent);
             QPainter painter(&image);
-            (small || size <= 32 ? compact : regular).render(&painter);
+            (forTray || size <= 32 ? compact : regular).render(&painter);
             painter.end();
             icon.addPixmap(QPixmap::fromImage(image.scaled(size, size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)));
         }
