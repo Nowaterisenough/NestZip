@@ -740,15 +740,17 @@ bool ArchiveController::start(Operation operation, int selected) {
                             if (independent) folder /= ArchiveOutputName(plan);
                             auto available = folder; unsigned suffix = 2; std::error_code ec;
                             while (independent && fs::exists(NativePath(available.wstring()), ec)) available = folder.wstring() + L" (" + std::to_wstring(suffix++) + L")";
-                            if (decoded.directory) {
-                                fs::create_directories(NativePath(available.parent_path().wstring()), ec);
-                                if (!ec && progress(0, 0) && QDir().rename(decoded.directory->path(), Q(available.wstring()))) {
-                                    decoded.directory->setAutoRemove(false);
-                                } else ec = std::make_error_code(std::errc::io_error);
-                            } else fs::create_directories(NativePath(available.wstring()), ec);
-                            if (ec) task.detail = QStringLiteral("无法创建输出文件夹");
+                            const auto outputPath = Q(available.wstring());
+                            // MinGW rejects an extended drive root when creating the stage's parent.
+                            const auto directory = decoded.directory ? parent : outputPath;
+                            bool ready = QDir().mkpath(directory);
+                            if (ready && decoded.directory) {
+                                ready = progress(0, 0) && QDir().rename(decoded.directory->path(), outputPath);
+                                if (ready) decoded.directory->setAutoRemove(false);
+                            }
+                            if (!ready) task.detail = QStringLiteral("无法创建输出文件夹：%1").arg(outputPath);
                             else {
-                                task.output = Q(available.wstring());
+                                task.output = outputPath;
                                 if (job.depth == 1) outputs[job.root].path = task.output;
                                 attachParts(plan, index, outputs[job.root].path);
                                 task.success = decoded.directory || core.Extract(available.wstring(), resolved.password.toStdWString(), progress);
