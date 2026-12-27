@@ -64,6 +64,7 @@ $manifestPath = Join-Path $stage 'AppxManifest.xml'
 [xml]$manifest = Get-Content -LiteralPath $manifestPath -Raw
 $manifest.SelectSingleNode("/*[local-name()='Package']/*[local-name()='Identity']").SetAttribute('Version', "$Version.0")
 $manifest.Save($manifestPath)
+& (Join-Path $repository 'installer/Build-ShellPackage.ps1') -Stage $stage -Work $work
 $licenses = Join-Path $stage 'licenses'
 New-Item -ItemType Directory -Path $licenses -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $repository 'LICENSE') -Destination (Join-Path $licenses '7ZipContext-MIT.txt')

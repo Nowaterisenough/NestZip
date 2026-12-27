@@ -15,11 +15,25 @@ function Get-ItemProperty {
     return @{ AllowDevelopmentWithoutDevLicense = $global:SevenZipRegistrationFixture.development }
 }
 function Add-AppxPackage {
-    [CmdletBinding()]param([string]$Register,[string]$ExternalLocation)
+    [CmdletBinding()]param([string]$Register,[string]$ExternalLocation,[string]$Path,[switch]$AllowUnsigned)
+    if ($Path) {
+        if (!$AllowUnsigned -or $Path -ne (Join-Path $ExternalLocation 'NestZipShell.msix')) { throw 'Incorrect packaged deployment arguments.' }
+    }
     $global:SevenZipRegistrationFixture.registrations++
     if ($global:SevenZipRegistrationFixture.failRegistration) { throw 'Simulated AppX policy rejection: 0x80073CFF' }
 }
-function Get-AppxPackage { [CmdletBinding()]param([string]$Name); return @{ PackageFullName = $global:SevenZipRegistrationFixture.packageName } }
+function Start-Process {
+    [CmdletBinding()]param($FilePath,$Verb,$WindowStyle,[switch]$Wait,[switch]$PassThru,$ArgumentList)
+    if ($Verb -ne 'RunAs' -or !$Wait -or $ArgumentList[-1] -notlike '*Add-AppxPackage*NestZipShell.msix*ExternalLocation*AllowUnsigned*') {
+        throw 'Incorrect shell deployment request.'
+    }
+    $global:SevenZipRegistrationFixture.registrations++
+    return @{ ExitCode = 0 }
+}
+function Get-AppxPackage {
+    [CmdletBinding()]param([string]$Name)
+    return [pscustomobject]@{ PackageFullName = $global:SevenZipRegistrationFixture.packageName; PackageFamilyName = '7ZipContext_5a4z1qh3ex02p'; Status = 'Ok' }
+}
 function Remove-AppxPackage { [CmdletBinding()]param([string]$Package); $global:SevenZipRegistrationFixture.removals++ }
 function New-SelfSignedCertificate { throw 'Registration must not create certificates.' }
 function Export-PfxCertificate { throw 'Registration must not export private keys.' }
@@ -51,5 +65,21 @@ try {
     & $unregister -InstallDir $application
     Assert ($global:SevenZipRegistrationFixture.removals -eq 1) 'Unregistration was not idempotent.'
     Assert (@(Get-ChildItem -LiteralPath $application -File).Count -eq 3) 'Registration wrote files into the installed application.'
+    if ([Environment]::OSVersion.Version.Build -ge 22000) {
+        $global:SevenZipRegistrationFixture.development = 0
+        [IO.File]::WriteAllText((Join-Path $application 'NestZipShell.msix'),'fixture')
+        foreach ($version in '1.0.81.0','1.0.82.0') {
+            $global:SevenZipRegistrationFixture.packageName = '7ZipContext_' + $version + '_x64__5a4z1qh3ex02p'
+            [IO.File]::WriteAllText((Join-Path $application 'AppxManifest.xml'),('<Package><Identity Version="{0}"/></Package>' -f $version))
+            $count = $global:SevenZipRegistrationFixture.registrations
+            & $register -InstallDir $application
+            & $register -InstallDir $application
+            Assert ($global:SevenZipRegistrationFixture.registrations -eq ($count+1)) 'Packaged registration must run once per version.'
+            $state = Get-Content -LiteralPath $stateFile -Raw -Encoding UTF8 | ConvertFrom-Json
+            Assert ($state.packageFullName -eq $global:SevenZipRegistrationFixture.packageName) 'Incorrect package owner after upgrade.'
+        }
+        & $unregister -InstallDir $application
+        Assert ($global:SevenZipRegistrationFixture.removals -eq 2) 'Packaged extension was not removed.'
+    }
     Write-Output 'Registration tests passed: disabled policy, policy override, deployment failure, success, ownership and idempotence.'
 } finally { $env:LOCALAPPDATA = $savedData; $env:PSModulePath = $savedModules; Remove-Variable SevenZipRegistrationFixture -Scope Global }

@@ -268,7 +268,7 @@ struct InstallMutex {
     ~InstallMutex() { ReleaseMutex(handle.value); }
 };
 
-void Install(const fs::path& directory, ULONGLONG version, bool first) {
+void Install(const fs::path& directory, ULONGLONG version, bool first, bool silent) {
     const auto app = directory / L"7ZipContextApp.exe";
     const auto shortcut = KnownFolder(FOLDERID_Programs) / L"NestZip.lnk";
     const auto lockPath = directory / L".7zipcontext-update.lock";
@@ -336,7 +336,7 @@ void Install(const fs::path& directory, ULONGLONG version, bool first) {
     }
     SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
     // Optional Windows 11 sparse integration is independent of the desktop app.
-    Run(PowerShell(), ScriptArguments(directory / L"register.ps1"), false);
+    Run(PowerShell(), ScriptArguments(directory / L"register.ps1") + (silent ? L" -UiLevel 2" : L" -UiLevel 5"), true);
 }
 
 int Start(const std::wstring& args, bool silent) {
@@ -356,7 +356,7 @@ int Start(const std::wstring& args, bool silent) {
     if (!directory.is_absolute() || (first && fs::exists(directory) && !fs::is_empty(directory))) return 1;
     const auto current = FileVersion(app);
     if (first || current < version || (current == version && !fs::exists(directory / L"Uninstall-NestZip.ps1"))) {
-        Install(directory, version, first);
+        Install(directory, version, first, silent);
     }
     if (silent) return 0;
     return Run(app, args, args == L"--smoke-test");

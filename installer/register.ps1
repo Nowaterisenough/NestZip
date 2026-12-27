@@ -1,6 +1,6 @@
 # Optional Windows 11 sparse-package integration. The MSI owns the desktop app
 # and classic context-menu entries, so AppX policy cannot roll back the install.
-param([string]$InstallDir = $PSScriptRoot)
+param([string]$InstallDir = $PSScriptRoot, [int]$UiLevel = 5)
 $ErrorActionPreference = 'Stop'
 $env:PSModulePath = [IO.Path]::Combine($PSHOME, 'Modules')
 $InstallDir = [IO.Path]::GetFullPath($InstallDir).TrimEnd('\')
@@ -22,7 +22,9 @@ $policy = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Policies\Microsoft\Windo
 $settings = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock' -ErrorAction SilentlyContinue
 $developerMode = $settings.AllowDevelopmentWithoutDevLicense -eq 1
 if ($null -ne $policy.AllowDevelopmentWithoutDevLicense) { $developerMode = $policy.AllowDevelopmentWithoutDevLicense -eq 1 }
-if (-not $developerMode) {
+$msix = Join-Path $InstallDir 'NestZipShell.msix'
+$packaged = [Environment]::OSVersion.Version.Build -ge 22000 -and (Test-Path -LiteralPath $msix -PathType Leaf)
+if (-not $developerMode -and -not $packaged) {
     Write-RegistrationLog 'Developer mode is disabled. Desktop application and classic context menu remain available; optional unsigned sparse registration was skipped.'
     return
 }
@@ -31,8 +33,37 @@ if (@(Get-Command Add-AppxPackage,Get-AppxPackage -ErrorAction SilentlyContinue)
     return
 }
 try {
-    Add-AppxPackage -Register (Join-Path $InstallDir 'AppxManifest.xml') -ExternalLocation $InstallDir -ErrorAction Stop
-    $package = Get-AppxPackage -Name '7ZipContext' -ErrorAction Stop
+    if ($packaged) {
+        $family = '7ZipContext_5a4z1qh3ex02p'
+        $identity = ([xml](Get-Content -LiteralPath (Join-Path $InstallDir 'AppxManifest.xml') -Raw)).Package.Identity
+        $expected = '7ZipContext_' + $identity.Version + '_x64__5a4z1qh3ex02p'
+        $current = Get-AppxPackage -Name '7ZipContext' | Where-Object PackageFamilyName -eq $family
+        if ($current -and (Test-Path -LiteralPath $stateFile)) {
+            $saved = Get-Content -LiteralPath $stateFile -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($saved.installDirectory -eq $InstallDir -and $saved.packageFullName -eq $current.PackageFullName -and
+                $current.PackageFullName -eq $expected -and $current.Status -eq 'Ok') {
+                Write-RegistrationLog 'Windows 11 menu is already registered for this installation.'
+                return
+            }
+        }
+        $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+        if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+            Add-AppxPackage -Path $msix -ExternalLocation $InstallDir -AllowUnsigned -ErrorAction Stop
+        } elseif ($UiLevel -ge 4) {
+            # Elevate only the AppX deployment. Keep ownership and logs with the installing user.
+            $deploy = "Add-AppxPackage -Path '{0}' -ExternalLocation '{1}' -AllowUnsigned -ErrorAction Stop" -f $msix.Replace("'", "''"), $InstallDir.Replace("'", "''")
+            $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+            $process = Start-Process -FilePath $powershell -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ArgumentList @('-NoProfile','-NonInteractive','-Command',('"' + $deploy + '"'))
+            if ($process.ExitCode -ne 0) { throw 'Elevated Windows 11 menu deployment failed.' }
+        } else {
+            Write-RegistrationLog 'Silent installation needs an elevated token for the Windows 11 menu.'
+            return
+        }
+        $package = Get-AppxPackage -Name '7ZipContext' -ErrorAction Stop | Where-Object PackageFullName -eq $expected
+    } else {
+        Add-AppxPackage -Register (Join-Path $InstallDir 'AppxManifest.xml') -ExternalLocation $InstallDir -ErrorAction Stop
+        $package = Get-AppxPackage -Name '7ZipContext' -ErrorAction Stop
+    }
     if (-not $package) { throw 'Sparse package was not found after registration.' }
     $state = [ordered]@{ installDirectory = $InstallDir; packageFullName = $package.PackageFullName }
     [IO.File]::WriteAllText($stateFile,($state | ConvertTo-Json),$utf8)

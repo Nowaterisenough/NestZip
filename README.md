@@ -250,9 +250,9 @@ MSI 默认安装到 `C:\Program Files\7ZipContext`，在开始菜单创建“Nes
 
 程序文件内嵌多尺寸 Windows 图标，开始菜单快捷方式和已安装应用使用同一个黑白节点 Z 图标。托盘和 macOS 菜单栏使用透明背景的节点 Z。稀疏包包含对应尺寸的开始菜单图标。图标源于程序已有的绘制代码，可构建 `ExportAppIcon` 目标并运行 `ExportAppIcon.exe <输出目录>` 重新生成 ICO 和 PNG；生成过程不显示桌面窗口。
 
-Windows 11 新式一级右键菜单依赖稀疏包身份。目前未签名的稀疏包只会在系统已允许开发模式时尝试注册；策略不允许或注册失败时保留完整桌面程序和常规右键菜单，不回滚 MSI。安装器不会开启开发者模式、导出私钥、添加受信任证书或强制重启资源管理器。可选注册日志位于 `%LOCALAPPDATA%\7ZipContext\registration.log`。
+Windows 11 上的 EXE 和 MSI 安装器会自动注册随包提供的 `NestZipShell.msix`。出现 Windows 管理员确认时选择“是”即可完成注册。静默安装时请使用管理员权限。部分 Windows 11 版本会将新扩展放在“应用扩展”下，可在“自定义菜单”中将 NestZip 固定到一级菜单。注册日志位于 `%LOCALAPPDATA%\7ZipContext\registration.log`。
 
-便携版完整解压后直接运行 `7ZipContextApp.exe`。如已自行配置允许开发模式，可以用以下脚本尝试注册当前用户的新式右键菜单：
+便携版完整解压后直接运行 `7ZipContextApp.exe`。需要右键菜单时，可从便携目录执行以下脚本。
 
 
 ```powershell
