@@ -66,6 +66,7 @@ public:
     bool autoPasswords = true;
     bool autoNested = true;
     bool organizeMedia = false;
+    bool videoFirst = false;
     unsigned extractionDepth() const { return extractionDepth_; }
     const PasswordLibrary& passwordLibrary() const { return passwords_; }
     const QString& passwordLibraryError() const { return passwordError_; }

@@ -493,9 +493,10 @@ bool ArchiveController::start(Operation operation, int selected) {
     auto plans = archives; auto inputs = sources; auto name = archiveName;
     const auto media = mediaInputs;
     const auto relatedInputs = discoveredInputFiles;
-    auto secret = extractPassword; const bool separate = subfolder || organizeMedia;
-    const bool sortMedia = organizeMedia, nested = autoNested || organizeMedia;
-    const auto lists = passwords_.lists(); const auto matches = passwordMatches_; const bool useLists = autoPasswords;
+    const bool preferVideo = videoFirst && operation == Operation::Extract;
+    auto secret = extractPassword; const bool separate = subfolder || (organizeMedia && !preferVideo);
+    const bool sortMedia = organizeMedia || preferVideo, nested = autoNested || sortMedia;
+    const auto lists = passwords_.lists(); const auto matches = passwordMatches_; const bool useLists = autoPasswords || preferVideo;
     lastOperation_ = operation;
     busy_ = true; paused_ = false; cancelled_ = false;
     completed_ = 0; total_ = 0; jobIndex_ = 0;
@@ -535,7 +536,7 @@ bool ArchiveController::start(Operation operation, int selected) {
         : compress ? QStringLiteral("正在压缩…") : QStringLiteral("正在解压…"));
     emit busyChanged(); publishTasks(static_cast<int>(tasks.size())); emit progressChanged(); timer_.start();
     if (worker_.joinable()) worker_.join();
-    worker_ = std::thread([this, operation, action, selected, compress, plans, inputs, settings, destination, name, secret, separate, lists, matches, useLists, nested, sortMedia, media, relatedInputs] {
+    worker_ = std::thread([this, operation, action, selected, compress, plans, inputs, settings, destination, name, secret, separate, lists, matches, useLists, nested, sortMedia, preferVideo, media, relatedInputs] {
 #ifdef _WIN32
         CoInitializeEx(nullptr, COINIT_MULTITHREADED);
 #endif
@@ -575,7 +576,14 @@ bool ArchiveController::start(Operation operation, int selected) {
                     size_t root = 0;
                     bool consumed = false, keepAuxiliary = false;
                 };
-                struct Output { QString path; IntermediateArchive generated; QStringList directories; QHash<QString, MediaType> detected; };
+                struct Output {
+                    QString path;
+                    IntermediateArchive generated;
+                    QStringList directories;
+                    QHash<QString, MediaType> detected;
+                    std::shared_ptr<QTemporaryDir> probe;
+                    bool hasVideo = false;
+                };
                 std::vector<Job> jobs;
                 std::deque<size_t> pending, deferred;
                 std::vector<Output> outputs(plans.size());
@@ -763,7 +771,7 @@ bool ArchiveController::start(Operation operation, int selected) {
                                     for (const auto& item : decoded.items) {
                                         const auto path = (available / fs::path(item.path.empty() ? L"content" : item.path)).lexically_normal();
                                         if (!item.isDir) written.append(Q(path.wstring()));
-                                        if (sortMedia) {
+                                        if (sortMedia && (separate || job.depth > 1)) {
                                             auto directory = item.isDir ? path : path.parent_path();
                                             while (ArchiveKey(directory.wstring()).startsWith(ArchiveKey(output.path.toStdWString()) + '/')) {
                                                 output.directories.append(Q(directory.wstring()));
@@ -771,11 +779,12 @@ bool ArchiveController::start(Operation operation, int selected) {
                                             }
                                         }
                                     }
-                                    if (sortMedia) {
-                                        const auto tracked = TrackGeneratedFiles(written, output.path, originals);
+                                    auto trackFiles = [&](const QStringList& files) {
+                                        const auto tracked = TrackGeneratedFiles(files, output.path, originals);
                                         output.generated.files.append(tracked.files);
                                         if (!tracked.error.isEmpty()) output.generated.error = tracked.error;
-                                    }
+                                    };
+                                    if (sortMedia) trackFiles(written);
                                     phase_ = Phase::Scanning;
                                     if (useLists) {
                                         const auto notes = ReadPasswordNotes(written);
@@ -784,10 +793,19 @@ bool ArchiveController::start(Operation operation, int selected) {
                                             rebuildCandidates = true;
                                         }
                                     }
-                                    const auto found = FindNestedArchives(written, progress, relatedFiles, nested, nullptr, sortMedia ? &output.detected : nullptr);
+                                    const auto found = FindNestedArchives(written, progress, relatedFiles, nested, nullptr, &output.detected);
+                                    output.hasVideo |= !found.videos.isEmpty();
+                                    if (!sortMedia) {
+                                        QStringList corrections;
+                                        for (const auto& path : found.videos) {
+                                            if (output.detected.value(path).mp4Header && QFileInfo(path).suffix().compare("mp4", Qt::CaseInsensitive) != 0)
+                                                corrections.append(path);
+                                        }
+                                        trackFiles(corrections);
+                                    }
                                     relatedFiles.append(written);
                                     result.videos.append(found.videos);
-                                    result.images.append(found.images);
+                                    if (!preferVideo || job.depth == 1) result.images.append(found.images);
                                     if (!found.videos.isEmpty()) task.detail += QStringLiteral(" · 找到 %1 个视频").arg(found.videos.size());
                                     if (!found.images.isEmpty()) task.detail += QStringLiteral(" · %1 张图片").arg(found.images.size());
                                     if (found.cancelled) { task.success = false; task.detail += QStringLiteral(" · 已取消后续识别"); }
@@ -797,9 +815,14 @@ bool ArchiveController::start(Operation operation, int selected) {
                                             task.failureReason = QStringLiteral("内层解压达到层数或任务数限制，剩余压缩包已保留");
                                             task.detail += QStringLiteral(" · ") + task.failureReason;
                                         } else {
+                                            // Probe nested payloads privately until the root qualifies for video organization.
+                                            if (preferVideo && job.depth == 1 && !output.hasVideo)
+                                                output.probe = CreateExtractionStage(output.path);
                                             const auto produced = ArchivePathKeys(written);
                                             for (const auto& inner : found.archives) {
+                                                if (preferVideo && !output.hasVideo && !output.probe) break;
                                                 Job child{inner, task.output, job.depth + 1}; child.parent = static_cast<int>(index);
+                                                if (job.depth == 1 && output.probe) child.parentOutput = output.probe->path();
                                                 child.root = job.root;
                                                 auto cleanable = inner;
                                                 std::erase_if(cleanable.volumes, [&](const auto& file) { return !produced.contains(ArchiveKey(file)); });
@@ -843,9 +866,15 @@ bool ArchiveController::start(Operation operation, int selected) {
                 }
                 if (result.extraction && nested && !cancelled_) {
                     phase_ = Phase::Cleaning;
+                    if (preferVideo) {
+                        for (auto& output : outputs) {
+                            if (output.probe && output.hasVideo) output.probe->setAutoRemove(false);
+                        }
+                    }
                     // Children are queued after parents. Walking backwards preserves ancestors of failed branches.
                     for (size_t remaining = jobs.size(); remaining > 0; --remaining) {
                         auto& job = jobs[remaining - 1];
+                        if (preferVideo && !outputs[job.root].hasVideo) continue;
                         if (job.depth > 1 && job.task >= 0 && !job.keepAuxiliary) {
                             auto& task = result.tasks[job.task];
                             if (job.complete && progress(0, 0)) {
@@ -880,20 +909,26 @@ bool ArchiveController::start(Operation operation, int selected) {
                         if (cancelled_) break;
                     }
                 }
-                if (result.extraction && sortMedia && !cancelled_) {
+                if (result.extraction && !cancelled_) {
                     phase_ = Phase::Organizing;
+                    const auto layout = sortMedia ? MediaLayout::Flatten : MediaLayout::CorrectMp4InPlace;
                     for (size_t root = 0; root < plans.size() && !cancelled_; ++root) {
                         auto& job = jobs[root]; auto& output = outputs[root];
                         if (job.task < 0 || output.path.isEmpty()) continue;
+                        if (preferVideo && !output.hasVideo) continue;
+                        if (!sortMedia && output.generated.files.isEmpty() && output.generated.error.isEmpty()) continue;
                         auto& task = result.tasks[job.task];
                         if (!job.complete) { task.detail += QStringLiteral(" · 内层未全部成功，保留原布局及其他文件"); continue; }
-                        const auto organized = OrganizeExtractedMedia(output.path, output.generated, output.directories, progress, output.detected);
+                        const auto organized = OrganizeExtractedMedia(output.path, output.generated, output.directories, progress, output.detected, layout);
                         auto relocate = [&](QStringList& paths) {
                             for (auto& path : paths) if (organized.relocated.contains(path)) path = organized.relocated.value(path);
                         };
                         relocate(result.videos); relocate(result.images);
+                        if (preferVideo && organized.success) {
+                            for (const auto& image : organized.images) if (!result.images.contains(image)) result.images.append(image);
+                        }
                         result.removedOtherFiles += organized.removedFiles; result.removedOtherBytes += organized.removedBytes;
-                        if (!organized.relocated.isEmpty() || (organized.success && !organized.noMedia)) {
+                        if (sortMedia && (!organized.relocated.isEmpty() || (organized.success && !organized.noMedia))) {
                             for (const auto& child : jobs) if (child.root == root && child.task >= 0) result.tasks[child.task].output = output.path;
                         }
                         if (!organized.success) {
@@ -902,12 +937,23 @@ bool ArchiveController::start(Operation operation, int selected) {
                             task.detail += QStringLiteral(" · ") + organized.error;
                             postTask(taskRow(root), task);
                         }
+                        else if (!sortMedia) task.detail += QStringLiteral(" · 已修正 %1 个 MP4 后缀").arg(organized.relocated.size());
                         else if (organized.noMedia) task.detail += QStringLiteral(" · 未发现视频或图片，解压内容已保留");
                         else {
                             task.detail += QStringLiteral(" · 已整理 %1 个视频、%2 张图片，清理 %3 个其他文件")
                                 .arg(organized.videos.size()).arg(organized.images.size()).arg(organized.removedFiles);
                         }
                     }
+                }
+                if (preferVideo && !cancelled_) {
+                    // A normal archive keeps its original nested files and only reports the outer extraction.
+                    for (auto it = jobs.rbegin(); it != jobs.rend(); ++it) {
+                        if (it->depth > 1 && it->task >= 0 && !outputs[it->root].hasVideo)
+                            result.tasks[it->task].stage = ArchiveTask::Stage::Associated;
+                    }
+                    result.tasks.removeIf([](const ArchiveTask& task) {
+                        return task.depth > 1 && task.stage == ArchiveTask::Stage::Associated;
+                    });
                 }
                 int mediaRow = static_cast<int>(plans.size());
                 if (operation != Operation::Correct) for (const auto& group : media) {

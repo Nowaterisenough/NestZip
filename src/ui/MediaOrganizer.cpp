@@ -14,7 +14,7 @@ QString TargetName(const IntermediateFile& file, const MediaType& type) {
     const QFileInfo info(file.path);
     const auto extension = info.suffix().toLower();
     const auto& supported = type.kind == MediaKind::Video ? Videos : Images;
-    if (supported.contains(extension)) return info.fileName();
+    if (supported.contains(extension) && (!type.mp4Header || extension == "mp4")) return info.fileName();
     auto name = info.completeBaseName();
     if (name.isEmpty()) name = info.fileName();
     return name + '.' + type.extension;
@@ -40,7 +40,9 @@ MediaType DetectMediaFile(const QString& path) {
         if (brand == "heic" || brand == "heix" || brand == "hevc" || brand == "hevx" || brand == "mif1" || brand == "msf1") return {MediaKind::Image, "heic"};
         if (brand == "crx ") return {MediaKind::Image, "cr3"};
         if (brand == "m4a " || brand == "m4b " || brand == "f4a " || brand == "f4b ") return {};
-        return {MediaKind::Video, brand == "qt  " ? "mov" : "mp4"};
+        if (brand.startsWith("3gp") || brand.startsWith("3g2")) return {MediaKind::Video, "3gp"};
+        if (brand == "qt  ") return {MediaKind::Video, "mov"};
+        return {MediaKind::Video, "mp4", true, true};
     }
     if (header.startsWith("RIFF") && header.mid(8, 4) == "AVI ") return {MediaKind::Video, "avi"};
     if (header.startsWith("FLV")) return {MediaKind::Video, "flv"};
@@ -54,7 +56,7 @@ MediaType DetectMediaFile(const QString& path) {
 
 MediaOrganizationResult OrganizeExtractedMedia(const QString& outputRoot, const IntermediateArchive& generated,
                                               const QStringList& generatedDirectories, ProgressCallback progress,
-                                              const QHash<QString, MediaType>& detected) {
+                                              const QHash<QString, MediaType>& detected, MediaLayout layout) {
     MediaOrganizationResult result;
     if (!generated.error.isEmpty()) { result.error = generated.error; return result; }
     const auto anchoredRoot = QFileInfo(outputRoot).canonicalFilePath();
@@ -67,6 +69,7 @@ MediaOrganizationResult OrganizeExtractedMedia(const QString& outputRoot, const 
         const auto cached = detected.constFind(file.path);
         const auto type = cached == detected.cend() ? DetectMediaFile(file.path) : *cached;
         if (!type.readable) { result.error = QStringLiteral("无法识别解压文件，其他文件已保留：%1").arg(QFileInfo(file.path).fileName()); return result; }
+        if (layout == MediaLayout::CorrectMp4InPlace && !type.mp4Header) continue;
         if (type.kind == MediaKind::None) other.files.append(file);
         else media.append({file, type});
     }
@@ -75,7 +78,8 @@ MediaOrganizationResult OrganizeExtractedMedia(const QString& outputRoot, const 
     QList<IntermediateFile> movedFiles;
     std::sort(media.begin(), media.end(), [](const auto& a, const auto& b) { return a.file.path < b.file.path; });
     for (const auto& entry : media) {
-        auto target = QDir(outputRoot).filePath(TargetName(entry.file, entry.type));
+        const auto directory = layout == MediaLayout::CorrectMp4InPlace ? QFileInfo(entry.file.path).dir() : QDir(outputRoot);
+        auto target = directory.filePath(TargetName(entry.file, entry.type));
         const QFileInfo desired(target); unsigned suffix = 2;
         while (reserved.contains(Key(target)) || (QFileInfo::exists(target) && Key(target) != Key(entry.file.path))) {
             target = desired.dir().filePath(desired.completeBaseName() + QStringLiteral(" (%1).").arg(suffix++) + desired.suffix());
@@ -92,6 +96,7 @@ MediaOrganizationResult OrganizeExtractedMedia(const QString& outputRoot, const 
     }
     if (progress && !progress(0, 0)) { result.error = QStringLiteral("已取消清理，其他文件已保留"); return result; }
     for (const auto& file : movedFiles) if (!VerifyGeneratedFile(file, result.error)) return result;
+    if (layout == MediaLayout::CorrectMp4InPlace) { result.success = true; return result; }
     if (!other.files.isEmpty()) {
         const auto cleanup = DeleteIntermediateArchive(other, progress);
         if (!cleanup.success) {

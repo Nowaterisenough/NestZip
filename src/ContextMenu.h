@@ -71,13 +71,6 @@ private:
     CommandType m_type;
     ULONG m_enumIndex;
     std::vector<IExplorerCommand*> m_subCommands;
-    std::vector<std::wstring> m_selectedPaths;
-    bool m_isArchive;
-    bool m_isDirectory;
-
-    void InitSubCommands();
-    void GetSelectedItems(IShellItemArray* psiItemArray);
-    bool IsArchiveFile(const std::wstring& path);
 };
 
 // Class factory

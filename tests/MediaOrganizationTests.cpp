@@ -30,6 +30,69 @@ private slots:
         QStandardPaths::setTestModeEnabled(true);
         QCoreApplication::setOrganizationName("7ZipContextTests"); QCoreApplication::setApplicationName("7ZipContextTests");
     }
+    void explorerChoosesLayoutForEachArchive() {
+        QTemporaryDir temp;
+        const auto movie = QByteArray::fromHex("000000186674797069736f6d0000020069736f6d6d703432") + "video";
+        QVERIFY(Write(temp.filePath("clip.PDF"), movie));
+        QVERIFY(Write(temp.filePath("notes.txt"), "keep"));
+        QVERIFY(Write(temp.filePath("manual/cover.jpg"), QByteArray::fromHex("ffd8ffe0") + "cover"));
+        QVERIFY(Pack({temp.filePath("notes.txt")}, temp.filePath("manual/data.7z")));
+        QVERIFY(Pack({temp.filePath("manual"), temp.filePath("notes.txt")}, temp.filePath("docs.7z")));
+        QVERIFY(Pack({temp.filePath("clip.PDF")}, temp.filePath("video.7z"), "secret"));
+        QVERIFY(Pack({temp.filePath("video.7z"), temp.filePath("notes.txt")}, temp.filePath("wrapped.abc"), "secret"));
+        ArchiveController controller(nullptr, temp.filePath("passwords.dat"));
+        controller.videoFirst = true;
+        controller.autoPasswords = false;
+        controller.autoNested = false;
+        QVERIFY(controller.addPasswords("secret"));
+        controller.extractDestination = temp.filePath("out");
+        controller.extractPaths({temp.filePath("docs.7z"), temp.filePath("wrapped.abc")});
+        QTRY_VERIFY_WITH_TIMEOUT(!controller.busy(), 20000);
+        for (const auto& task : controller.tasks) QVERIFY2(task.success, qPrintable(task.detail));
+        QCOMPARE(controller.videoFiles.size(), 1);
+        QCOMPARE(Read(temp.filePath("out/wrapped/clip.mp4")), movie);
+        QCOMPARE(QDir(temp.filePath("out/wrapped")).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot), QStringList{"clip.mp4"});
+        QCOMPARE(Read(temp.filePath("out/docs/manual/cover.jpg")), Read(temp.filePath("manual/cover.jpg")));
+        QCOMPARE(Read(temp.filePath("out/docs/manual/data.7z")), Read(temp.filePath("manual/data.7z")));
+        QCOMPARE(Read(temp.filePath("out/docs/notes.txt")), QByteArray("keep"));
+        QCOMPARE(QDir(temp.filePath("out/docs")).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot).size(), 2);
+    }
+    void correctsDisguisedMp4_data() {
+        QTest::addColumn<bool>("organize");
+        QTest::newRow("in-place") << false;
+        QTest::newRow("flatten") << true;
+    }
+    void correctsDisguisedMp4() {
+        QFETCH(bool, organize);
+        QTemporaryDir temp;
+        const auto payload = temp.filePath("payload");
+        const auto mp4 = QByteArray::fromHex("000000186674797069736f6d0000020069736f6d6d703432");
+        QVERIFY(Write(payload + "/clip.PDF", mp4 + "first"));
+        QVERIFY(Write(payload + "/clip.mp4", mp4 + "existing"));
+        QVERIFY(Write(payload + "/movie.mkv", mp4 + "second"));
+        QVERIFY(Write(payload + "/hidden.zip", mp4 + "third"));
+        QVERIFY(Write(payload + "/notes.txt", "notes"));
+        QVERIFY(Pack({payload}, temp.filePath("outer.7z"), "secret"));
+        ArchiveController controller(nullptr, temp.filePath("passwords.dat"));
+        controller.organizeMedia = organize;
+        controller.autoNested = true;
+        controller.extractPassword = "secret";
+        controller.extractDestination = temp.filePath("output");
+        controller.addPaths({temp.filePath("outer.7z")}, false);
+        QVERIFY(controller.start(ArchiveController::Operation::Extract));
+        QTRY_VERIFY_WITH_TIMEOUT(!controller.busy(), 20000);
+        QCOMPARE(controller.tasks.size(), 1);
+        QVERIFY2(controller.tasks.first().success, qPrintable(controller.tasks.first().detail));
+        QCOMPARE(controller.videoFiles.size(), 4);
+        const auto folder = temp.filePath(organize ? "output/outer" : "output/outer/payload");
+        const QSet<QByteArray> clips{Read(folder + "/clip.mp4"), Read(folder + "/clip (2).mp4")};
+        QCOMPARE(clips, QSet<QByteArray>({mp4 + "existing", mp4 + "first"}));
+        if (!organize) QCOMPARE(Read(folder + "/clip.mp4"), mp4 + "existing");
+        QCOMPARE(Read(folder + "/movie.mp4"), mp4 + "second");
+        QCOMPARE(Read(folder + "/hidden.mp4"), mp4 + "third");
+        QCOMPARE(QFileInfo::exists(temp.filePath("output/outer/payload/notes.txt")), !organize);
+        for (const auto& video : controller.videoFiles) QVERIFY(QFileInfo::exists(video));
+    }
     void flattensNestedMediaAndOnlyDeletesOtherProducedFiles() {
         QTemporaryDir temp;
         const QByteArray jpg = QByteArray::fromHex("ffd8ffe0") + "photo";

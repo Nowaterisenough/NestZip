@@ -65,7 +65,13 @@ NestedArchiveScan FindNestedArchives(const QStringList& files, ProgressCallback 
     QMap<QString, QStringList> groups;
     QSet<QString> candidates;
     SevenZipCore engine;
-    auto classifyFile = [&](const QString& path) {
+    auto mediaFor = [&](const QString& path) {
+        auto* probe = cache ? &cache->files[path] : nullptr;
+        const auto media = probe && probe->media ? *probe->media : DetectMediaFile(path);
+        if (probe && media.readable) probe->media = media;
+        return media;
+    };
+    auto classifyFile = [&](const QString& path, const MediaType& media) {
         const QFileInfo info(path);
         if (probeContents) {
             ArchivePlan plan;
@@ -73,9 +79,8 @@ NestedArchiveScan FindNestedArchives(const QStringList& files, ProgressCallback 
             plan.volumes.push_back(plan.input);
             plan.format = L"probe";
             plan.size = static_cast<uint64_t>(info.size());
-            plan.probePdf = info.suffix().compare("pdf", Qt::CaseInsensitive) == 0;
-            // PDFs already have an explicit probe task. Probe other files here so ordinary
-            // media never use an archive task slot or become cleanup candidates.
+            // An MP4 with a misleading suffix still needs the normal embedded-archive probe.
+            plan.probePdf = !media.mp4Header && info.suffix().compare("pdf", Qt::CaseInsensitive) == 0;
             if (plan.probePdf) {
                 result.archives.push_back(std::move(plan));
                 return;
@@ -90,9 +95,6 @@ NestedArchiveScan FindNestedArchives(const QStringList& files, ProgressCallback 
                 return;
             }
         }
-        auto* probe = cache ? &cache->files[path] : nullptr;
-        const auto media = probe && probe->media ? *probe->media : DetectMediaFile(path);
-        if (probe && media.readable) probe->media = media;
         if (detected && media.readable) detected->insert(path, media);
         if (media.kind == MediaKind::Video) result.videos.append(path);
         if (media.kind == MediaKind::Image) result.images.append(path);
@@ -150,13 +152,16 @@ NestedArchiveScan FindNestedArchives(const QStringList& files, ProgressCallback 
             result.ignored.append(path);
             continue;
         }
-        if (!group.isEmpty()) {
+        const auto media = signature.empty() ? mediaFor(path) : MediaType{};
+        if (media.mp4Header) {
+            classifyFile(path, media);
+        } else if (!group.isEmpty()) {
             groups[group].append(path);
             if (!signature.empty() || ArchiveName(name) || (numeric && !numeric->requiresSignature)) candidates.insert(path);
         } else if (!signature.empty() || ArchiveName(name)) {
             result.archives.push_back(inspect(path.toStdWString(), context, false));
         } else {
-            classifyFile(path);
+            classifyFile(path, media);
         }
     }
     for (auto group = groups.cbegin(); group != groups.cend(); ++group) {
@@ -164,7 +169,8 @@ NestedArchiveScan FindNestedArchives(const QStringList& files, ProgressCallback 
         const auto inspectBundle = [&](const std::vector<std::wstring>& bundle) {
             if (std::none_of(bundle.begin(), bundle.end(), [&](const auto& path) { return candidates.contains(QString::fromStdWString(path)); })) {
                 for (const auto& path : bundle) {
-                    classifyFile(QString::fromStdWString(path));
+                    const auto file = QString::fromStdWString(path);
+                    classifyFile(file, mediaFor(file));
                     if (result.cancelled) return;
                 }
                 return;

@@ -3,9 +3,15 @@
 #include <QHash>
 
 enum class MediaKind { None, Video, Image };
-struct MediaType { MediaKind kind = MediaKind::None; QString extension; bool readable = true; };
+struct MediaType {
+    MediaKind kind = MediaKind::None;
+    QString extension;
+    bool readable = true;
+    bool mp4Header = false;
+};
 MediaType DetectMediaFile(const QString& path);
 
+enum class MediaLayout { Flatten, CorrectMp4InPlace };
 struct MediaOrganizationResult {
     bool success = false, noMedia = false;
     QString error;
@@ -16,4 +22,5 @@ struct MediaOrganizationResult {
 };
 MediaOrganizationResult OrganizeExtractedMedia(const QString& outputRoot, const IntermediateArchive& generated,
                                               const QStringList& generatedDirectories, ProgressCallback progress = {},
-                                              const QHash<QString, MediaType>& detected = {});
+                                              const QHash<QString, MediaType>& detected = {},
+                                              MediaLayout layout = MediaLayout::Flatten);

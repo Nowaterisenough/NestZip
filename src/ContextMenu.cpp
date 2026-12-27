@@ -12,13 +12,6 @@
 HINSTANCE g_hInst = NULL;
 LONG g_cDllRef = 0;
 
-// Archive extensions
-static const wchar_t* g_archiveExtensions[] = {
-    L".7z", L".zip", L".rar", L".tar", L".gz", L".bz2",
-    L".xz", L".iso", L".cab", L".arj", L".lzh", L".tgz",
-    L".tbz2", L".001", L".002", L".r00", L".z01"
-};
-
 // Localized strings
 static const LocalizedStrings g_stringsEN = {
     .extractHere = L"Extract Here",
@@ -28,10 +21,10 @@ static const LocalizedStrings g_stringsEN = {
 };
 
 static const LocalizedStrings g_stringsCN = {
-    .extractHere = L"\x63D0\x53D6\x5230\x6B64\x5904",           // 提取到此处
-    .extractTo = L"\x63D0\x53D6\x5230\x5B50\x6587\x4EF6\x5939", // 提取到子文件夹
-    .addTo7z = L"\x6DFB\x52A0\x5230 .7z",                       // 添加到 .7z
-    .addToZip = L"\x6DFB\x52A0\x5230 .zip"                     // 添加到 .zip
+    .extractHere = L"解压到此处",
+    .extractTo = L"解压到同名文件夹",
+    .addTo7z = L"压缩为 7z",
+    .addToZip = L"压缩为 ZIP"
 };
 
 bool IsChineseLocale()
@@ -51,12 +44,9 @@ const LocalizedStrings& GetLocalizedStrings()
 //////////////////////////////////////////////////////////////////////////////
 
 CExplorerCommand::CExplorerCommand(CommandType type)
-    : m_refCount(1), m_type(type), m_enumIndex(0), m_isArchive(false), m_isDirectory(false)
+    : m_refCount(1), m_type(type), m_enumIndex(0)
 {
     InterlockedIncrement(&g_cDllRef);
-    if (type == CommandType::Root) {
-        InitSubCommands();
-    }
 }
 
 CExplorerCommand::~CExplorerCommand()
@@ -65,48 +55,6 @@ CExplorerCommand::~CExplorerCommand()
         cmd->Release();
     }
     InterlockedDecrement(&g_cDllRef);
-}
-
-void CExplorerCommand::InitSubCommands()
-{
-}
-
-bool CExplorerCommand::IsArchiveFile(const std::wstring& path)
-{
-    std::wstring ext = PathFindExtensionW(path.c_str());
-    for (const auto& archiveExt : g_archiveExtensions) {
-        if (_wcsicmp(ext.c_str(), archiveExt) == 0) {
-            return true;
-        }
-    }
-    return false;
-}
-
-void CExplorerCommand::GetSelectedItems(IShellItemArray* psiItemArray)
-{
-    m_selectedPaths.clear();
-    m_isArchive = false;
-    m_isDirectory = false;
-    if (!psiItemArray) return;
-
-    DWORD count = 0;
-    psiItemArray->GetCount(&count);
-    for (DWORD i = 0; i < count; i++) {
-        IShellItem* psi = nullptr;
-        if (SUCCEEDED(psiItemArray->GetItemAt(i, &psi))) {
-            PWSTR pszPath = nullptr;
-            if (SUCCEEDED(psi->GetDisplayName(SIGDN_FILESYSPATH, &pszPath))) {
-                m_selectedPaths.push_back(pszPath);
-                CoTaskMemFree(pszPath);
-            }
-            psi->Release();
-        }
-    }
-    if (!m_selectedPaths.empty()) {
-        m_isArchive = IsArchiveFile(m_selectedPaths[0]);
-        DWORD attrs = GetFileAttributesW(m_selectedPaths[0].c_str());
-        m_isDirectory = (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY));
-    }
 }
 
 IFACEMETHODIMP CExplorerCommand::QueryInterface(REFIID riid, void** ppv)
@@ -179,29 +127,8 @@ IFACEMETHODIMP CExplorerCommand::GetCanonicalName(GUID* pguidCommandName)
 
 IFACEMETHODIMP CExplorerCommand::GetState(IShellItemArray* psiItemArray, BOOL fOkToBeSlow, EXPCMDSTATE* pCmdState)
 {
-    GetSelectedItems(psiItemArray);
-
-    if (m_type == CommandType::Root) {
-        *pCmdState = ECS_ENABLED;
-        return S_OK;
-    }
-
-    switch (m_type) {
-        case CommandType::ExtractHere:
-        case CommandType::ExtractTo:
-            *pCmdState = (m_isArchive || !m_isDirectory) ? ECS_ENABLED : ECS_HIDDEN;
-            break;
-
-        case CommandType::AddTo7z:
-        case CommandType::AddToZip:
-            *pCmdState = ECS_ENABLED;
-            break;
-
-        default:
-            *pCmdState = ECS_ENABLED;
-            break;
-    }
-
+    if (!pCmdState) return E_POINTER;
+    *pCmdState = ECS_ENABLED;
     return S_OK;
 }
 
@@ -219,18 +146,31 @@ static std::wstring QuoteArgument(const std::wstring& argument) {
 }
 
 IFACEMETHODIMP CExplorerCommand::Invoke(IShellItemArray* items, IBindCtx*) {
-    GetSelectedItems(items);
-    if (m_selectedPaths.empty()) return E_INVALIDARG;
+    if (!items) return E_INVALIDARG;
+    DWORD count = 0;
+    HRESULT hr = items->GetCount(&count);
+    if (FAILED(hr)) return hr;
+    if (!count) return E_INVALIDARG;
     auto executable = DesktopExecutable();
     std::wstring arguments;
     switch (m_type) {
-        case CommandType::AddTo7z: arguments = L"--compress"; break;
-        case CommandType::AddToZip: arguments = L"--zip"; break;
-        case CommandType::ExtractHere: arguments = L"--here"; break;
-        case CommandType::ExtractTo: arguments = L"--extract"; break;
+        case CommandType::AddTo7z: arguments = L"--shell-7z"; break;
+        case CommandType::AddToZip: arguments = L"--shell-zip"; break;
+        case CommandType::ExtractHere: arguments = L"--shell-here"; break;
+        case CommandType::ExtractTo: arguments = L"--shell-extract"; break;
         default: return E_NOTIMPL;
     }
-    for (const auto& path : m_selectedPaths) arguments += L" " + QuoteArgument(path);
+    for (DWORD index = 0; index < count; ++index) {
+        IShellItem* item = nullptr;
+        hr = items->GetItemAt(index, &item);
+        if (FAILED(hr)) return hr;
+        PWSTR path = nullptr;
+        hr = item->GetDisplayName(SIGDN_FILESYSPATH, &path);
+        item->Release();
+        if (FAILED(hr)) return hr;
+        arguments += L" " + QuoteArgument(path);
+        CoTaskMemFree(path);
+    }
     std::wstring command = QuoteArgument(executable.wstring()) + L" " + arguments;
     if (command.size() >= 32767) return HRESULT_FROM_WIN32(ERROR_FILENAME_EXCED_RANGE);
     STARTUPINFOW startup{sizeof(startup)}; PROCESS_INFORMATION process{};
