@@ -1,4 +1,4 @@
-LIBRARY "7ZipContextMenu"
+LIBRARY "NestZipShell"
 EXPORTS
     DllGetClassObject   PRIVATE
     DllCanUnloadNow     PRIVATE

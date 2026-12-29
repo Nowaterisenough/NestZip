@@ -17,7 +17,7 @@ const QString Repository = "example/archive";
 #ifdef Q_OS_MACOS
 const QString Filename = "NestZip-1.2.0-macos-arm64.dmg";
 #else
-const QString Filename = "NestZip-1.2.0-windows-x64-" + QString::fromLatin1(appbuild::Toolchain) + "-portable.zip";
+const QString Filename = "NestZip-windows-x64.exe";
 #endif
 QByteArray Release(qint64 size = 7) {
     const QString base = "https://github.com/" + Repository + "/releases/download/v1.2.0/";
@@ -82,7 +82,7 @@ private slots:
         QTemporaryDir temp;
         Network network;
         {
-            UpdateManager old(nullptr, &network, "1.1.0", Repository, temp.path(), temp.path(), "portable");
+            UpdateManager old(nullptr, &network, "1.1.0", Repository, temp.path(), temp.path());
             old.setAutoCheck(false);
             old.setAutoDownload(true);
             old.setShowBadge(false);
@@ -93,7 +93,7 @@ private slots:
             QVERIFY(!old.takeAutomaticNotes());
         }
         {
-            UpdateManager next(nullptr, &network, "1.1.7", Repository, temp.path(), temp.path(), "portable");
+            UpdateManager next(nullptr, &network, "1.1.7", Repository, temp.path(), temp.path());
             next.start();
             QVERIFY(!next.autoCheck() && next.autoDownload() && !next.showBadge());
             QCOMPARE(next.channel(), "daily");
@@ -104,7 +104,7 @@ private slots:
             QVERIFY(!next.takeAutomaticNotes());
             next.setQuietToday(true);
         }
-        UpdateManager last(nullptr, &network, "1.1.8", Repository, temp.path(), temp.path(), "portable");
+        UpdateManager last(nullptr, &network, "1.1.8", Repository, temp.path(), temp.path());
         last.start();
         QVERIFY(!last.takeAutomaticNotes());
         QVERIFY(network.requests.isEmpty());
@@ -113,7 +113,7 @@ private slots:
     void channelFiltersAndNotesStaySeparate() {
         QTemporaryDir temp;
         Network network;
-        UpdateManager manager(nullptr, &network, "1.1.0", Repository, temp.path(), temp.path(), "portable");
+        UpdateManager manager(nullptr, &network, "1.1.0", Repository, temp.path(), temp.path());
         manager.setChannel("stable");
         auto selected = QJsonDocument::fromJson(Release()).object();
         selected["published_at"] = "2024-01-01T00:00:00Z";
@@ -163,7 +163,7 @@ private slots:
         const auto sums = QCryptographicHash::hash("package", QCryptographicHash::Sha256).toHex() + "  " + Filename.toUtf8();
         network.responses = {{Release()}, {sums}, {"package"}, {Release()}, {sums}};
         {
-            UpdateManager manager(nullptr, &network, "1.1.0", Repository, bin, temp.path(), "portable");
+            UpdateManager manager(nullptr, &network, "1.1.0", Repository, bin, temp.path());
             QVERIFY(manager.autoDownload() && manager.silentInstall());
             manager.setChannel("daily");
             manager.start();
@@ -177,7 +177,7 @@ private slots:
             QVERIFY(!manager.silentInstallPending());
             manager.setAutoDownload(false);
         }
-        UpdateManager next(nullptr, &network, "1.1.0", Repository, bin, temp.path(), "portable");
+        UpdateManager next(nullptr, &network, "1.1.0", Repository, bin, temp.path());
         QVERIFY(!next.autoDownload());
         next.check();
         QTRY_COMPARE(next.state(), UpdateManager::State::Ready);
@@ -195,13 +195,13 @@ private slots:
         QString path;
         {
             network.responses = {{Release()}, {sums}, {"package"}};
-            UpdateManager manager(nullptr, &network, "1.1.0", Repository, temp.path(), temp.path(), "portable");
+            UpdateManager manager(nullptr, &network, "1.1.0", Repository, temp.path(), temp.path());
             manager.check(); QTRY_COMPARE(manager.state(), UpdateManager::State::Available);
             manager.download(); QTRY_COMPARE(manager.state(), UpdateManager::State::Ready);
             path = manager.packagePath();
         }
         network.responses = {{Release()}, {sums}};
-        UpdateManager next(nullptr, &network, "1.1.0", Repository, temp.path(), temp.path(), "portable");
+        UpdateManager next(nullptr, &network, "1.1.0", Repository, temp.path(), temp.path());
         next.check();
         QTRY_COMPARE(next.state(), UpdateManager::State::Ready);
         QCOMPARE(next.packagePath(), path);
@@ -226,19 +226,19 @@ private slots:
     }
     void validatesReleaseAssets() {
         UpdateRelease release; QString error;
-        QVERIFY(UpdateManager::parseRelease(Release(), Repository, "portable", release, error));
+        QVERIFY(UpdateManager::parseRelease(Release(), Repository, release, error));
         QCOMPARE(release.filename, Filename); QVERIFY(!release.package.isEmpty());
         auto object = QJsonDocument::fromJson(Release()).object();
         auto assets = object["assets"].toArray(); auto package = assets[0].toObject();
         for (const auto& unsafe : {"http://github.com/example/archive/releases/download/v1.2.0/", "https://github.com/other/archive/releases/download/v1.2.0/", "https://evil.example/"}) {
             package["browser_download_url"] = QString(unsafe) + Filename; assets[0] = package; object["assets"] = assets;
-            QVERIFY(UpdateManager::parseRelease(QJsonDocument(object).toJson(), Repository, "portable", release, error));
+            QVERIFY(UpdateManager::parseRelease(QJsonDocument(object).toJson(), Repository, release, error));
             QVERIFY(release.package.isEmpty());
         }
         assets.append(assets[0]); object["assets"] = assets;
-        QVERIFY(!UpdateManager::parseRelease(QJsonDocument(object).toJson(), Repository, "portable", release, error));
+        QVERIFY(!UpdateManager::parseRelease(QJsonDocument(object).toJson(), Repository, release, error));
         object = QJsonDocument::fromJson(Release()).object(); object["prerelease"] = true;
-        QVERIFY(!UpdateManager::parseRelease(QJsonDocument(object).toJson(), Repository, "portable", release, error));
+        QVERIFY(!UpdateManager::parseRelease(QJsonDocument(object).toJson(), Repository, release, error));
     }
     void followsRenamedProjectAndPrefersNewPackages() {
         const QString legacy = "Nowaterisenough/7ZipContext";
@@ -257,7 +257,7 @@ private slots:
             release["assets"] = assets;
             const auto sums = QCryptographicHash::hash("package", QCryptographicHash::Sha256).toHex() + "  " + Filename.toUtf8();
             network.responses = {{QJsonDocument(release).toJson()}, {sums}, {"package"}};
-            UpdateManager manager(nullptr, &network, "1.1.0", repo == current ? legacy : current, temp.path(), temp.path(), "portable");
+            UpdateManager manager(nullptr, &network, "1.1.0", repo == current ? legacy : current, temp.path(), temp.path());
             manager.check();
             QTRY_COMPARE(manager.state(), UpdateManager::State::Available);
             QCOMPARE(network.requests.first().path(), "/repositories/1112014166/releases/latest");
@@ -268,9 +268,9 @@ private slots:
             release["assets"] = assets;
             QString error;
             UpdateRelease previous;
-            QVERIFY(UpdateManager::parseRelease(QJsonDocument(release).toJson(), current, "portable", previous, error));
-            QCOMPARE(previous.filename, oldName);
-            QVERIFY(!previous.package.isEmpty());
+            QVERIFY(UpdateManager::parseRelease(QJsonDocument(release).toJson(), current, previous, error));
+            QCOMPARE(previous.filename, Filename);
+            QVERIFY(previous.package.isEmpty());
         }
     }
     void validatesChecksumEntries() {
@@ -282,40 +282,27 @@ private slots:
         QVERIFY(!UpdateManager::parseChecksum(hash + "  other.zip", Filename, checksum));
     }
     void downloadsAndVerifiesFinalBytes_data() { QTest::addColumn<bool>("finalOnly"); QTest::newRow("ready-read") << false; QTest::newRow("finished-buffer") << true; }
-    void selectsOnlyMatchingToolchain_data() {
-        QTest::addColumn<QString>("toolchain"); QTest::addColumn<QString>("mode");
-        for (const auto& toolchain : {"msvc", "ucrt"}) for (const auto& mode : {"msi", "portable"})
-            QTest::newRow(qPrintable(QString(toolchain) + '-' + mode)) << QString(toolchain) << QString(mode);
-    }
-    void selectsOnlyMatchingToolchain() {
-        QFETCH(QString, toolchain); QFETCH(QString, mode);
+    void selectsOnlyNativePlatformPackage() {
         const QString base = "https://github.com/" + Repository + "/releases/download/v1.2.0/";
         auto object = QJsonDocument::fromJson(Release()).object();
-        QJsonArray assets;
-        for (const auto& variant : {QString{}, QString("-msvc"), QString("-ucrt")}) {
-            for (const auto& suffix : {".msi", "-portable.zip"}) {
-                const auto name = "NestZip-1.2.0-windows-x64" + variant + suffix;
-                assets.append(QJsonObject{{"name", name}, {"size", 7}, {"browser_download_url", base + name}});
-            }
-        }
-        assets.append(QJsonObject{{"name", "SHA256SUMS.txt"}, {"browser_download_url", base + "SHA256SUMS.txt"}});
+        auto assets = object["assets"].toArray();
+        const QString other = Filename.endsWith(".exe") ? "NestZip-1.2.0-macos-arm64.dmg" : "NestZip-windows-x64.exe";
+        assets.append(QJsonObject{{"name", other}, {"size", 7}, {"browser_download_url", base + other}});
         object["assets"] = assets;
-        UpdateRelease release; QString error;
-        QVERIFY(UpdateManager::parseRelease(QJsonDocument(object).toJson(), Repository, mode, release, error, toolchain));
-        const auto expected = "NestZip-1.2.0-windows-x64-" + toolchain + (mode == "msi" ? ".msi" : "-portable.zip");
-        QCOMPARE(release.filename, expected); QCOMPARE(release.package, QUrl(base + expected));
-        QJsonArray missing;
-        for (const auto& asset : assets) if (asset.toObject()["name"].toString() != expected) missing.append(asset);
-        object["assets"] = missing;
-        QVERIFY(UpdateManager::parseRelease(QJsonDocument(object).toJson(), Repository, mode, release, error, toolchain));
-        QVERIFY(release.package.isEmpty()); // Never switch compilers or select a legacy alias automatically.
-        QVERIFY(!UpdateManager::parseRelease(QJsonDocument(object).toJson(), Repository, mode, release, error, "other"));
+        UpdateRelease release;
+        QString error;
+        QVERIFY(UpdateManager::parseRelease(QJsonDocument(object).toJson(), Repository, release, error));
+        QCOMPARE(release.package, QUrl(base + Filename));
+        assets.removeFirst();
+        object["assets"] = assets;
+        QVERIFY(UpdateManager::parseRelease(QJsonDocument(object).toJson(), Repository, release, error));
+        QVERIFY(release.package.isEmpty());
     }
     void downloadsAndVerifiesFinalBytes() {
         QFETCH(bool, finalOnly); QTemporaryDir temp; Network network;
         const QByteArray payload("package"); const auto hash = QCryptographicHash::hash(payload, QCryptographicHash::Sha256).toHex();
         network.responses = {{Release()}, {hash + "  " + Filename.toUtf8()}, {payload, 200, finalOnly}};
-        UpdateManager manager(nullptr, &network, "1.1.0", Repository, temp.path(), temp.path(), "portable");
+        UpdateManager manager(nullptr, &network, "1.1.0", Repository, temp.path(), temp.path());
         manager.check(); QTRY_COMPARE(manager.state(), UpdateManager::State::Available);
         manager.download(); QTRY_COMPARE(manager.state(), UpdateManager::State::Ready);
         QFile file(manager.packagePath()); QVERIFY(file.open(QIODevice::ReadOnly)); QCOMPARE(file.readAll(), payload);
@@ -338,7 +325,7 @@ private slots:
         QTemporaryDir temp; Network network;
         const auto hash = QCryptographicHash::hash("package", QCryptographicHash::Sha256).toHex();
         network.responses = {{Release()}, {hash + "  " + Filename.toUtf8()}, {payload, status, false, redirect}};
-        UpdateManager manager(nullptr, &network, "1.1.0", Repository, temp.path(), temp.path(), "portable");
+        UpdateManager manager(nullptr, &network, "1.1.0", Repository, temp.path(), temp.path());
         manager.check(); QTRY_COMPARE(manager.state(), UpdateManager::State::Available);
         manager.download(); QTRY_COMPARE(manager.state(), UpdateManager::State::DownloadFailed); QVERIFY(manager.packagePath().isEmpty());
         QVERIFY2(manager.status().contains(reason), qPrintable(manager.status()));
@@ -360,7 +347,7 @@ private slots:
         const auto hash = QCryptographicHash::hash("package", QCryptographicHash::Sha256).toHex();
         network.responses = {{ReleaseWithAssetIds()}, {hash + "  " + Filename.toUtf8()},
             {body, status, false, {}, 0, interrupt ? QNetworkReply::RemoteHostClosedError : QNetworkReply::NoError}, {"package"}};
-        UpdateManager manager(nullptr, &network, "1.1.0", Repository, temp.path(), temp.path(), "portable");
+        UpdateManager manager(nullptr, &network, "1.1.0", Repository, temp.path(), temp.path());
         manager.check(); QTRY_COMPARE(manager.state(), UpdateManager::State::Available);
         manager.download(); QTRY_COMPARE(manager.state(), UpdateManager::State::Ready);
         QCOMPARE(network.requests.size(), 4); QCOMPARE(network.requests.last().adjusted(QUrl::RemoveQuery), QUrl("https://api.github.com/repos/example/archive/releases/assets/123"));
@@ -371,7 +358,7 @@ private slots:
         QTemporaryDir temp; Network network;
         const auto sums = QCryptographicHash::hash("package", QCryptographicHash::Sha256).toHex() + "  " + Filename.toUtf8();
         network.responses = {{ReleaseWithAssetIds()}, {{}, 503}, {sums}, {{}, 403}, {"damaged"}, {sums}, {"package"}};
-        UpdateManager manager(nullptr, &network, "1.1.0", Repository, temp.path(), temp.path(), "portable");
+        UpdateManager manager(nullptr, &network, "1.1.0", Repository, temp.path(), temp.path());
         manager.check(); QTRY_COMPARE(manager.state(), UpdateManager::State::Available);
         manager.download(); QTRY_COMPARE(manager.state(), UpdateManager::State::DownloadFailed);
         QCOMPARE(network.requests.size(), 5); QCOMPARE(network.requests[2].path(), QString("/repos/example/archive/releases/assets/124"));
@@ -384,7 +371,7 @@ private slots:
     void cancelsAndCanRetry() {
         QTemporaryDir temp; Network network;
         network.responses = {{Release(), 200, false, {}, 100}, {Release()}};
-        UpdateManager manager(nullptr, &network, "1.1.0", Repository, temp.path(), temp.path(), "portable");
+        UpdateManager manager(nullptr, &network, "1.1.0", Repository, temp.path(), temp.path());
         manager.check(); manager.cancel(); QCOMPARE(manager.state(), UpdateManager::State::Idle);
         manager.check(); QTRY_COMPARE(manager.state(), UpdateManager::State::Available);
         const auto hash = QCryptographicHash::hash("package", QCryptographicHash::Sha256).toHex();
@@ -397,7 +384,7 @@ private slots:
         QTemporaryDir temp; Network network;
         const auto sums = QCryptographicHash::hash("package", QCryptographicHash::Sha256).toHex() + "  " + Filename.toUtf8();
         network.responses = {{ReleaseWithAssetIds()}, {sums}, {"partial", 502}, {"package", 200, false, {}, 200}};
-        UpdateManager manager(nullptr, &network, "1.1.0", Repository, temp.path(), temp.path(), "portable");
+        UpdateManager manager(nullptr, &network, "1.1.0", Repository, temp.path(), temp.path());
         manager.check(); QTRY_COMPARE(manager.state(), UpdateManager::State::Available);
         manager.download(); QTRY_COMPARE(network.requests.size(), 4);
         manager.cancel(); QTest::qWait(220); QCOMPARE(manager.state(), UpdateManager::State::Available);
@@ -416,10 +403,10 @@ private slots:
         const auto hash = QCryptographicHash::hash("package", QCryptographicHash::Sha256).toHex();
         network.responses = {{Release()}, {hash + "  " + Filename.toUtf8()}, {"package"}};
         QFile helper(temp.filePath("Apply-Update.ps1")); QVERIFY(helper.open(QIODevice::WriteOnly));
-        QByteArray script("param($Package,$Sha256,$Version,$TargetDirectory,$Mode,$ParentPid)\n");
+        QByteArray script("param($Package,$Sha256,$Version,$TargetDirectory,$ParentPid)\n");
         if (!result.isEmpty()) script += "[IO.File]::WriteAllText([IO.Path]::Combine([IO.Path]::GetDirectoryName($Package),'update-result.json'),'" + result + "')\n";
         script += "exit 1\n"; QCOMPARE(helper.write(script), script.size()); helper.close();
-        UpdateManager manager(nullptr, &network, "1.1.0", Repository, temp.path(), temp.path(), "portable");
+        UpdateManager manager(nullptr, &network, "1.1.0", Repository, temp.path(), temp.path());
         manager.check(); QTRY_COMPARE(manager.state(), UpdateManager::State::Available);
         manager.download(); QTRY_COMPARE(manager.state(), UpdateManager::State::Ready);
         QString error; QVERIFY2(manager.install(error), qPrintable(error)); QCOMPARE(manager.state(), UpdateManager::State::Installing);
@@ -434,10 +421,10 @@ private slots:
 #endif
     void noDownloadForCurrentVersionOrIncompleteRelease() {
         QTemporaryDir temp; Network network; network.responses = {{Release()}};
-        UpdateManager manager(nullptr, &network, "1.2.0", Repository, temp.path(), temp.path(), "portable");
+        UpdateManager manager(nullptr, &network, "1.2.0", Repository, temp.path(), temp.path());
         manager.check(); QTRY_COMPARE(manager.state(), UpdateManager::State::Idle); manager.download(); QCOMPARE(network.requests.size(), 1);
         Network invalid; invalid.responses = {{Release(0)}};
-        UpdateManager incomplete(nullptr, &invalid, "1.1.0", Repository, temp.path(), temp.path(), "portable");
+        UpdateManager incomplete(nullptr, &invalid, "1.1.0", Repository, temp.path(), temp.path());
         incomplete.check();
 #ifdef Q_OS_MACOS
         QTRY_COMPARE(incomplete.state(), UpdateManager::State::Available);

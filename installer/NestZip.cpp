@@ -18,13 +18,9 @@
 #include <vector>
 #include "LzmaDec.h"
 
-#pragma comment(lib, "bcrypt.lib")
-#pragma comment(lib, "comctl32.lib")
-#pragma comment(lib, "version.lib")
-#pragma comment(lib, "shell32.lib")
-#pragma comment(lib, "ole32.lib")
-#pragma comment(lib, "advapi32.lib")
-#pragma comment(linker, "\"/manifestdependency:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
+#if !defined(_UCRT) || !defined(__x86_64__)
+#error Build the Windows launcher with GCC UCRT64
+#endif
 
 namespace fs = std::filesystem;
 namespace {
@@ -94,7 +90,31 @@ ULONGLONG FileVersion(const fs::path& path) {
     return (ULONGLONG(info->dwFileVersionMS) << 32) | info->dwFileVersionLS;
 }
 
-bool ChooseDirectory(fs::path& directory) {
+void CheckPath(fs::path path);
+
+// Only probe the final folder, under an existing parent selected by the user.
+const wchar_t* FolderProblem(const fs::path& folder, bool chinese) {
+    try {
+        CheckPath(folder);
+        if (fs::exists(folder) && (!fs::is_directory(folder) || !fs::is_empty(folder))) {
+            return chinese ? L"此位置已被占用。请选择一个空文件夹。" : L"This location is in use. Choose an empty folder.";
+        }
+        const auto probe = folder / L".nestzip-write-test";
+        const bool created = fs::create_directory(folder);
+        const auto file = CreateFileW(probe.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                                      FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+        if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
+        std::error_code ignored;
+        if (created) fs::remove(folder, ignored);
+        if (file != INVALID_HANDLE_VALUE) return nullptr;
+    } catch (const std::exception&) {
+        // Keep the user in the picker when the location is inaccessible.
+    }
+    return chinese ? L"无法写入此位置。请选择当前用户可写的文件夹。"
+                   : L"Choose a folder your account can write to.";
+}
+
+bool ChooseDirectory(fs::path& directory, bool& shellMenu) {
     using Microsoft::WRL::ComPtr;
     const bool chinese = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_CHINESE;
     const TASKDIALOG_BUTTON buttons[] = {
@@ -102,25 +122,42 @@ bool ChooseDirectory(fs::path& directory) {
         {IDNO, chinese ? L"更改位置…" : L"Change folder…"}
     };
     TASKDIALOGCONFIG dialog{sizeof(dialog)};
-    dialog.dwFlags = TASKDIALOG_FLAGS(TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT);
+    dialog.hInstance = GetModuleHandleW(nullptr);
     dialog.pszWindowTitle = L"NestZip";
     dialog.pszMainInstruction = chinese ? L"将 NestZip 安装到此文件夹？" : L"Install NestZip in this folder?";
     dialog.pszFooter = chinese ? L"安装后可以删除下载的 EXE 文件。" : L"You can delete the downloaded file after installation.";
+    dialog.pszVerificationText = chinese ? L"启用 Windows 11 一级右键菜单（需要管理员权限）"
+                                         : L"Enable the Windows 11 context menu (requires administrator approval)";
     dialog.dwCommonButtons = TDCBF_CANCEL_BUTTON;
     dialog.cButtons = ARRAYSIZE(buttons);
     dialog.pButtons = buttons;
     dialog.nDefaultButton = IDYES;
+    const wchar_t* problem = nullptr;
     for (;;) {
-        dialog.pszContent = directory.c_str();
+        const auto content = problem ? directory.wstring() + L"\n\n" + problem : directory.wstring();
+        dialog.pszContent = content.c_str();
+        dialog.pszMainIcon = problem ? TD_WARNING_ICON : MAKEINTRESOURCEW(101);
+        dialog.dwFlags = TASKDIALOG_FLAGS(TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT |
+                                          (shellMenu ? TDF_VERIFICATION_FLAG_CHECKED : 0));
+        BOOL checked = FALSE;
         int action = IDCANCEL;
-        Require(SUCCEEDED(TaskDialogIndirect(&dialog, &action, nullptr, nullptr)));
+        Require(SUCCEEDED(TaskDialogIndirect(&dialog, &action, nullptr, &checked)));
+        shellMenu = checked != FALSE;
         if (action == IDCANCEL) return false;
-        if (action == IDYES) return true;
+        if (action == IDYES) {
+            problem = FolderProblem(directory, chinese);
+            if (!problem) return true;
+            continue;
+        }
         ComPtr<IFileOpenDialog> picker;
         Require(SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&picker))));
         picker->SetOptions(FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
         picker->SetTitle(chinese ? L"选择 NestZip 安装位置" : L"Choose where to install NestZip");
-        picker->SetOkButtonLabel(chinese ? L"安装" : L"Install");
+        picker->SetOkButtonLabel(chinese ? L"选择文件夹" : L"Select folder");
+        ComPtr<IShellItem> initial;
+        if (SUCCEEDED(SHCreateItemFromParsingName(directory.parent_path().c_str(), nullptr, IID_PPV_ARGS(&initial)))) {
+            picker->SetFolder(initial.Get());
+        }
         if (FAILED(picker->Show(nullptr))) continue;
         ComPtr<IShellItem> item;
         PWSTR selected = nullptr;
@@ -128,7 +165,7 @@ bool ChooseDirectory(fs::path& directory) {
             directory = selected;
             CoTaskMemFree(selected);
             if (_wcsicmp(directory.filename().c_str(), L"NestZip") != 0) directory /= L"NestZip";
-            return true;
+            problem = FolderProblem(directory, chinese);
         }
     }
 }
@@ -212,7 +249,7 @@ struct Registration {
     }
 };
 
-void Register(const fs::path& app, ULONGLONG version, const fs::path& shortcut) {
+void Register(const fs::path& app, ULONGLONG version, const fs::path& shortcut, bool shellMenu) {
     const auto folder = app.parent_path();
     const auto command = L"\"" + app.wstring() + L"\" ";
     const auto icon = app.wstring() + L",0";
@@ -236,10 +273,11 @@ void Register(const fs::path& app, ULONGLONG version, const fs::path& shortcut) 
     set(uninstallKey, L"DisplayName", L"NestZip");
     set(uninstallKey, L"DisplayIcon", icon);
     set(uninstallKey, L"DisplayVersion", displayVersion);
-    set(uninstallKey, L"Publisher", L"7ZipContext");
+    set(uninstallKey, L"Publisher", L"NestZip");
     set(uninstallKey, L"UninstallString", uninstall);
     set(uninstallKey, L"QuietUninstallString", uninstall + L" -Quiet");
     set(uninstallKey, L"InstallLocation", folder.wstring());
+    set(uninstallKey, L"RegisterShellMenu", shellMenu ? L"1" : L"0");
     CreateShortcut(app, shortcut);
     registration.changes.clear();
 }
@@ -268,8 +306,8 @@ struct InstallMutex {
     ~InstallMutex() { ReleaseMutex(handle.value); }
 };
 
-void Install(const fs::path& directory, ULONGLONG version, bool first, bool silent) {
-    const auto app = directory / L"7ZipContextApp.exe";
+void Install(const fs::path& directory, ULONGLONG version, bool first, bool shellMenu, bool legacy) {
+    const auto app = directory / L"NestZip.exe";
     const auto shortcut = KnownFolder(FOLDERID_Programs) / L"NestZip.lnk";
     const auto lockPath = directory / L".7zipcontext-update.lock";
     CheckPath(lockPath);
@@ -277,8 +315,10 @@ void Install(const fs::path& directory, ULONGLONG version, bool first, bool sile
     Handle lock{CreateFileW(lockPath.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS,
                             FILE_ATTRIBUTE_NORMAL | FILE_FLAG_DELETE_ON_CLOSE, nullptr)};
     Require(lock.value != INVALID_HANDLE_VALUE);
-    if (fs::exists(app)) {
-        Handle writable{CreateFileW(app.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr)};
+    const auto currentApp = legacy ? directory / L"7ZipContextApp.exe" : app;
+    if (fs::exists(currentApp)) {
+        CheckPath(currentApp);
+        Handle writable{CreateFileW(currentApp.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr)};
         Require(writable.value != INVALID_HANDLE_VALUE);
     }
     const auto oldUninstaller = directory / L"unins000.exe";
@@ -291,7 +331,7 @@ void Install(const fs::path& directory, ULONGLONG version, bool first, bool sile
     const auto incoming = stage / L"new";
     std::vector<fs::path> installed, saved, createdDirectories;
     installed.reserve(std::size(runtime));
-    saved.reserve(std::size(runtime));
+    saved.reserve(std::size(runtime) + 3);
     Require(fs::create_directory(stage));
     std::error_code ignored;
     try {
@@ -301,6 +341,21 @@ void Install(const fs::path& directory, ULONGLONG version, bool first, bool sile
             Extract(file, incoming / file.path);
         }
         Require(FileVersion(incoming / app.filename()) == version);
+        // Retire renamed files in the same transaction as the new runtime.
+        const auto save = [&](const fs::path& relative) {
+            const auto path = directory / relative;
+            if (!fs::exists(path)) return;
+            CheckPath(path);
+            Require(!first && fs::is_regular_file(path));
+            fs::create_directories((backup / relative).parent_path());
+            fs::rename(path, backup / relative);
+            saved.push_back(relative);
+        };
+        if (legacy) {
+            save(currentApp.filename());
+            save(L"7ZipContext.dll");
+            save(L"licenses/7ZipContext-MIT.txt");
+        }
         for (const auto& file : runtime) {
             const fs::path relative(file.path);
             const auto path = directory / relative;
@@ -310,17 +365,12 @@ void Install(const fs::path& directory, ULONGLONG version, bool first, bool sile
                 parent = parent.parent_path();
             }
             fs::create_directories(path.parent_path());
-            if (fs::exists(path)) {
-                Require(!first && fs::is_regular_file(path));
-                fs::create_directories((backup / relative).parent_path());
-                fs::rename(path, backup / relative);
-                saved.push_back(relative);
-            }
+            save(relative);
             fs::rename(incoming / relative, path);
             installed.push_back(relative);
         }
         Require(FileVersion(app) == version);
-        Register(app, version, shortcut);
+        Register(app, version, shortcut, shellMenu);
     } catch (...) {
         for (const auto& path : installed) fs::remove(directory / path, ignored);
         for (const auto& path : saved) fs::rename(backup / path, directory / path);
@@ -335,8 +385,6 @@ void Install(const fs::path& directory, ULONGLONG version, bool first, bool sile
         fs::remove(directory / L"unins000.dat", ignored);
     }
     SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
-    // Optional Windows 11 sparse integration is independent of the desktop app.
-    Run(PowerShell(), ScriptArguments(directory / L"register.ps1") + (silent ? L" -UiLevel 2" : L" -UiLevel 5"), true);
 }
 
 int Start(const std::wstring& args, bool silent) {
@@ -348,23 +396,41 @@ int Start(const std::wstring& args, bool silent) {
     fs::path directory = InstallationValue(L"InstallLocation");
     if (directory.has_relative_path() && !directory.has_filename()) directory = directory.parent_path();
     const bool first = directory.empty();
+    bool shellMenu = InstallationValue(L"RegisterShellMenu") != L"0";
     if (first) {
-        directory = KnownFolder(FOLDERID_LocalAppData) / L"Programs" / L"NestZip";
-        if (!silent && !ChooseDirectory(directory)) return 0;
+        directory = KnownFolder(FOLDERID_UserProgramFiles) / L"NestZip";
+        if (!silent && !ChooseDirectory(directory, shellMenu)) return 0;
     }
-    const auto app = directory / L"7ZipContextApp.exe";
+    const auto app = directory / L"NestZip.exe";
     if (!directory.is_absolute() || (first && fs::exists(directory) && !fs::is_empty(directory))) return 1;
-    const auto current = FileVersion(app);
-    if (first || current < version || (current == version && !fs::exists(directory / L"Uninstall-NestZip.ps1"))) {
-        Install(directory, version, first, silent);
+    const auto oldApp = directory / L"7ZipContextApp.exe";
+    const bool legacy = !first && !fs::exists(app) && FileVersion(oldApp) != 0;
+    const auto current = FileVersion(legacy ? oldApp : app);
+    if (first || current < version || (current == version && (legacy || !fs::exists(directory / L"Uninstall-NestZip.ps1")))) {
+        Install(directory, version, first, shellMenu, legacy);
+        if (shellMenu) {
+            Run(PowerShell(), ScriptArguments(directory / L"register.ps1") + (silent ? L" -UiLevel 2" : L" -UiLevel 5"), true);
+        }
     }
     if (silent) return 0;
-    return Run(app, args, args == L"--smoke-test");
+    return Run(legacy && current > version ? oldApp : app, args, args == L"--smoke-test");
 }
 } // namespace
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
     const std::wstring args(commandLine);
+    if (args == L"--extract-update") {
+        // The update helper owns the transaction and runs us in a new, empty directory.
+        try {
+            const auto stage = fs::current_path();
+            CheckPath(stage);
+            Require(fs::is_empty(stage));
+            for (const auto& file : runtime) Extract(file, stage / file.path);
+            return 0;
+        } catch (const std::exception&) {
+            return 1;
+        }
+    }
     const bool silent = args == L"/VERYSILENT" || args == L"/VERYSILENT /SUPPRESSMSGBOXES /NORESTART";
     if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return 1;
     int result = 1;

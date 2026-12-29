@@ -32,7 +32,7 @@ if ($Ref -like 'refs/tags/*') {
     $tag = 'v' + $version.ToString(3)
 }
 if ($version.Major -gt 255 -or $version.Minor -gt 255 -or $version.Build -gt 65535) {
-    throw 'MSI versions require MAJOR/MINOR <= 255 and PATCH <= 65535. Create a compatible version tag.'
+    throw 'Release versions require MAJOR/MINOR <= 255 and PATCH <= 65535. Create a compatible version tag.'
 }
 if ($Ref -like 'refs/tags/*' -and (Invoke-GitQuery -Arguments @('rev-parse', "$tag^{commit}")) -ne $commit) {
     throw 'The requested release tag does not point to the checked-out commit.'

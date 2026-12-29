@@ -3,7 +3,7 @@ $repository = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $fixture = Join-Path $repository ('build/registration-tests-' + [guid]::NewGuid().ToString('N'))
 $application = Join-Path $fixture 'application'
 New-Item -ItemType Directory -Path $application | Out-Null
-foreach ($name in '7ZipContextApp.exe','7ZipContext.dll','AppxManifest.xml') { [IO.File]::WriteAllText((Join-Path $application $name),'fixture') }
+foreach ($name in 'NestZip.exe','NestZipShell.dll','AppxManifest.xml') { [IO.File]::WriteAllText((Join-Path $application $name),'fixture') }
 $savedData = $env:LOCALAPPDATA; $savedModules = $env:PSModulePath
 $env:LOCALAPPDATA = Join-Path $fixture 'user-data'
 $global:SevenZipRegistrationFixture = @{}

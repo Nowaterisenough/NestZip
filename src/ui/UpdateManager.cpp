@@ -20,7 +20,6 @@
 #include <algorithm>
 #ifdef Q_OS_WIN
 #include <Windows.h>
-#include <msi.h>
 #else
 #include <QDesktopServices>
 #endif
@@ -72,41 +71,23 @@ QString TransferError(QNetworkReply* reply) {
     if (status != 200) return QStringLiteral("服务器未返回有效的 HTTP 状态");
     return {};
 }
-bool ManagedInstallation(const QString& directory) {
-#ifdef Q_OS_MACOS
-    Q_UNUSED(directory)
-    return false;
-#else
-    const auto application = QFileInfo(QDir(directory).filePath("7ZipContextApp.exe")).canonicalFilePath();
-    for (DWORD index = 0;; ++index) {
-        wchar_t product[39]{};
-        const auto status = MsiEnumRelatedProductsW(L"{A1B2C3D4-0000-4B3A-9E1F-000000000001}", 0, index, product);
-        if (status != ERROR_SUCCESS) break;
-        std::wstring path(32768, L'\0'); DWORD size = static_cast<DWORD>(path.size());
-        if (MsiGetComponentPathW(product, L"{A1B2C3D4-3333-4B3A-9E1F-000000000004}", path.data(), &size) == INSTALLSTATE_LOCAL) {
-            if (QFileInfo(QString::fromWCharArray(path.data())).canonicalFilePath().compare(application, Qt::CaseInsensitive) == 0) return true;
-        }
-    }
-    return false;
-#endif
-}
+
 }
 
 UpdateManager::UpdateManager(QObject* parent, QNetworkAccessManager* network, QString currentVersion, QString repository,
-                             QString applicationDirectory, QString cacheDirectory, QString mode, QString settingsPath)
+                             QString applicationDirectory, QString cacheDirectory, QString settingsPath)
     : QObject(parent), settings_(!settingsPath.isEmpty() ? settingsPath :
           cacheDirectory.isEmpty() ? SettingsPath() : QDir(cacheDirectory).filePath("desktop.ini"), QSettings::IniFormat) {
     currentVersion_ = currentVersion.isEmpty() ? QString::fromLatin1(appbuild::Version) : currentVersion;
     repository_ = repository.isEmpty() ? QString::fromLatin1(appbuild::UpdateRepository) : repository;
     applicationDirectory_ = applicationDirectory.isEmpty() ? QCoreApplication::applicationDirPath() : applicationDirectory;
     cacheDirectory_ = cacheDirectory.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/7ZipContext/updates" : cacheDirectory;
-    mode_ = mode.isEmpty() ? (ManagedInstallation(applicationDirectory_) ? "msi" : "portable") : mode;
 #ifdef Q_OS_MACOS
     const QDir bin(applicationDirectory_);
     supportsSilentInstall_ = QFileInfo(bin.filePath("../Helpers/NestZipUpdate")).isExecutable() &&
         QFileInfo(bin.filePath("../../..")).isWritable();
 #else
-    supportsSilentInstall_ = mode_ == "portable" && QFileInfo(applicationDirectory_).isWritable() &&
+    supportsSilentInstall_ = QFileInfo(applicationDirectory_).isWritable() &&
         QFileInfo(QDir(applicationDirectory_).filePath("Apply-Update.ps1")).isFile();
 #endif
     network_ = network ? network : new QNetworkAccessManager(this);
@@ -221,10 +202,8 @@ void UpdateManager::setChannel(const QString& value) {
 }
 void UpdateManager::setState(State state, const QString& text) { state_ = state; status_ = text; emit changed(); }
 bool UpdateManager::newer(const QString& candidate, const QString& current) { return Version(candidate) && Version(current) && QVersionNumber::fromString(candidate) > QVersionNumber::fromString(current); }
-bool UpdateManager::parseRelease(const QByteArray& data, const QString& repository, const QString& mode, UpdateRelease& release, QString& error, const QString& toolchain) {
+bool UpdateManager::parseRelease(const QByteArray& data, const QString& repository, UpdateRelease& release, QString& error) {
     release = {}; error.clear();
-    const auto variant = toolchain.isEmpty() ? QString::fromLatin1(appbuild::Toolchain) : toolchain;
-    if (variant != "macos" && variant != "msvc" && variant != "ucrt") { error = QStringLiteral("不支持的更新工具链"); return false; }
     const auto object = QJsonDocument::fromJson(data).object();
     const auto tag = object.value("tag_name").toString();
     if (!tag.startsWith('v') || !Version(tag.mid(1)) || object.value("draft").toBool() || object.value("prerelease").toBool()) { error = QStringLiteral("更新服务未返回有效的正式版本"); return false; }
@@ -237,14 +216,12 @@ bool UpdateManager::parseRelease(const QByteArray& data, const QString& reposito
         }
     }
     release.page = QUrl("https://github.com/" + source + "/releases/tag/" + tag);
-    const QString suffix = variant == "macos" ? QStringLiteral("-macos-arm64.dmg") :
-        "-windows-x64-" + variant + (mode == "msi" ? ".msi" : "-portable.zip");
-    release.filename = "NestZip-" + release.version + suffix;
+#ifdef Q_OS_MACOS
+    release.filename = "NestZip-" + release.version + "-macos-arm64.dmg";
+#else
+    release.filename = QStringLiteral("NestZip-windows-x64.exe");
+#endif
     const auto assets = object.value("assets").toArray();
-    // Prefer the new name even if its URL is malformed. Never bypass a failed check via an alias.
-    if (std::none_of(assets.cbegin(), assets.cend(), [&](const QJsonValue& asset) {
-            return asset.toObject().value("name").toString() == release.filename;
-        })) release.filename = "7ZipContext-" + release.version + suffix;
     int packages = 0, checksums = 0;
     for (const auto& value : assets) {
         const auto asset = value.toObject();
@@ -336,7 +313,7 @@ void UpdateManager::checkRelease(bool automatic) {
     setState(State::Checking, QStringLiteral("正在检查更新…"));
     const auto cutoff = updates::GitHubFeed::cutoff(channel(), QDateTime::currentDateTimeUtc());
     const QString path = cutoff.isValid() ? "/releases?per_page=100" : "/releases/latest";
-    // Keep the app's redirect policy, cancellation and strict three-part MSI version bounds.
+    // Keep the app's redirect policy, cancellation and strict three-part version bounds.
     fetch(QUrl(ApiRoot(repository_) + path), cutoff.isValid() ? 16 * 1024 * 1024 : 2 * 1024 * 1024,
           [this, automatic, cutoff](const QByteArray& data) {
         QByteArray selected = data;
@@ -358,7 +335,7 @@ void UpdateManager::checkRelease(bool automatic) {
             selected = QJsonDocument(best).toJson(QJsonDocument::Compact);
         }
         QString error;
-        if (!parseRelease(selected, repository_, mode_, release_, error)) { fail(error); return; }
+        if (!parseRelease(selected, repository_, release_, error)) { fail(error); return; }
         if (!newer(release_.version, currentVersion_)) {
             setState(State::Idle, QStringLiteral("已是当前渠道最新版本 · %1").arg(currentVersion_));
             return;
@@ -553,9 +530,9 @@ bool UpdateManager::install(QString& error, bool restart) {
     if (!QProcess::startDetached(QDir::cleanPath(helper), arguments, workDirectory_))
         return reject(QStringLiteral("无法启动更新组件"));
 #else
-    if (mode_ == "portable") {
+    {
         QTemporaryFile writable(QDir(applicationDirectory_).filePath(".7zipcontext-write-XXXXXX"));
-        if (!writable.open()) return reject(QStringLiteral("程序目录不可写，请将便携版放在可写目录后更新"));
+        if (!writable.open()) return reject(QStringLiteral("程序目录不可写，请检查当前用户的写入权限"));
     }
     const auto helper = QDir(workDirectory_).filePath("Apply-Update.ps1");
     QFile source(QDir(applicationDirectory_).filePath("Apply-Update.ps1"));
@@ -568,7 +545,7 @@ bool UpdateManager::install(QString& error, bool restart) {
     const auto powershell = QDir(QString::fromWCharArray(system)).filePath("WindowsPowerShell/v1.0/powershell.exe");
     QStringList arguments{"-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", helper,
         "-Package", packagePath_, "-Sha256", QString::fromLatin1(checksum_), "-Version", release_.version, "-TargetDirectory", applicationDirectory_,
-        "-Mode", mode_, "-ParentPid", QString::number(QCoreApplication::applicationPid())};
+        "-ParentPid", QString::number(QCoreApplication::applicationPid())};
     if (!restart) arguments.append("-NoRestart");
     QProcess process; process.setProgram(powershell); process.setArguments(arguments); process.setWorkingDirectory(workDirectory_);
     process.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* arguments) { arguments->flags |= CREATE_NO_WINDOW; });

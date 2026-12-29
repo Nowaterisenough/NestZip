@@ -23,8 +23,6 @@ concurrency:
 env:
   BUILD_TYPE: Release
   QT_VERSION: '6.12.1'
-  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
-  DOTNET_GENERATE_ASPNET_CERTIFICATE: 'false'
 
 jobs:
   version:
@@ -57,14 +55,10 @@ jobs:
       release_version: ${{ needs.version.outputs.version }}
 
   build:
-    name: Windows x64 (${{ matrix.toolchain }})
+    name: Windows x64 (GCC UCRT64)
     needs: version
     runs-on: windows-latest
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        toolchain: [msvc, ucrt]
     env:
       RELEASE_VERSION: ${{ needs.version.outputs.version }}
     defaults:
@@ -81,37 +75,7 @@ jobs:
       - name: Test optional shell registration without changing system policy
         run: powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ./tests/RegistrationTests.ps1
 
-      - name: Select newest installed stable MSVC toolset
-        if: matrix.toolchain == 'msvc'
-        id: msvc
-        run: |
-          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
-          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-          if ($LASTEXITCODE -ne 0 -or -not $vs) { throw 'MSVC installation not found.' }
-          $toolset = Get-ChildItem (Join-Path $vs 'VC/Tools/MSVC') -Directory |
-            Where-Object Name -Match '^\d+\.\d+\.\d+$' | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
-          if (-not $toolset) { throw 'MSVC toolset not found.' }
-          "toolset=$($toolset.Name)" >> $env:GITHUB_OUTPUT
-          Write-Host "Using $vs / MSVC $($toolset.Name)"
-
-      - name: Activate latest MSVC
-        if: matrix.toolchain == 'msvc'
-        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
-        with:
-          arch: x64
-          toolset: ${{ steps.msvc.outputs.toolset }}
-
-      - name: Install Qt for the MSVC ABI
-        if: matrix.toolchain == 'msvc'
-        uses: jurplel/install-qt-action@a9c63c7c123f3069cff414e7e482d95dfa9d8125 # v4.4.1
-        with:
-          version: ${{ env.QT_VERSION }}
-          arch: win64_msvc2022_64
-          aqtsource: 'git+https://github.com/miurahr/aqtinstall.git@5a49f2b391ae8ee1d3c0dd87f8b33c1d49a4deb7'
-          cache: true
-
       - name: Install latest UCRT64 GCC and Qt
-        if: matrix.toolchain == 'ucrt'
         id: msys2
         uses: msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e # v2
         with:
@@ -125,7 +89,6 @@ jobs:
             mingw-w64-ucrt-x86_64-qt6-svg
 
       - name: Activate UCRT64 tools for PowerShell
-        if: matrix.toolchain == 'ucrt'
         env:
           MSYS_ROOT: ${{ steps.msys2.outputs.msys2-location }}
         run: |
@@ -134,13 +97,12 @@ jobs:
           "QT_ROOT_DIR=$prefix" >> $env:GITHUB_ENV
 
       - name: Configure and record toolchain
-        env:
-          TOOLCHAIN: ${{ matrix.toolchain }}
         run: |
           $qtVersion = & (Join-Path $env:QT_ROOT_DIR 'bin/qmake.exe') -query QT_VERSION
           if ($LASTEXITCODE -ne 0 -or $qtVersion -ne $env:QT_VERSION) { throw "Expected Qt $env:QT_VERSION, found $qtVersion" }
-          if ($env:TOOLCHAIN -eq 'ucrt') { $env:CC = 'gcc'; $env:CXX = 'g++'; $env:RC = 'windres' }
-          else { $env:CC = 'cl'; $env:CXX = 'cl'; $env:RC = 'rc' }
+          $env:CC = 'gcc'
+          $env:CXX = 'g++'
+          $env:RC = 'windres'
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR" "-D7ZIPCONTEXT_VERSION=$env:RELEASE_VERSION" "-D7ZIPCONTEXT_UPDATE_REPOSITORY=$env:GITHUB_REPOSITORY"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-Content build/toolchain-info.json
@@ -163,27 +125,13 @@ jobs:
           cmake --install build --prefix build/ci-install 2>&1 | Tee-Object -FilePath build/deploy.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Test update installation and rollback with Windows PowerShell
-        run: ./tests/UpdateHelperTests.ps1 -RuntimeDirectory build/ci-install -FailureExecutable build/UpdateSmokeFailure.exe
+      - name: Build and verify the native Windows installer
+        run: ./scripts/ci/Build-WindowsPackages.ps1 -Version $env:RELEASE_VERSION
 
-      - name: Install .NET for the pinned WiX tool
-        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
-        with:
-          dotnet-version: '8.0.x'
-
-      - name: Package and verify Windows downloads
-        env:
-          TOOLCHAIN: ${{ matrix.toolchain }}
-        run: |
-          Start-Transcript -Path build/package.log
-          try {
-            ./scripts/ci/Build-WindowsPackages.ps1 -Version $env:RELEASE_VERSION -Toolchain $env:TOOLCHAIN -InstallDir build/ci-install -OutputDir build/release-packages
-          } finally {
-            Stop-Transcript
-          }
+      - name: Test EXE updates and rollback with Windows PowerShell
+        run: ./tests/UpdateHelperTests.ps1 -Installer build/release-packages/NestZip-windows-x64.exe -FailureExecutable build/UpdateSmokeFailure.exe
 
       - name: Verify single-file install, repeat launch and uninstall
-        if: matrix.toolchain == 'msvc'
         run: |
           $download = (Resolve-Path 'build/release-packages/NestZip-windows-x64.exe').Path
           $target = Join-Path $env:LOCALAPPDATA 'Programs/NestZip'
@@ -194,8 +142,14 @@ jobs:
             if ($process.ExitCode -ne 0) { throw "$file returned $($process.ExitCode)" }
           }
           Run-Checked $download '/VERYSILENT'
-          $app = Join-Path $target '7ZipContextApp.exe'
+          $app = Join-Path $target 'NestZip.exe'
           if ([Diagnostics.FileVersionInfo]::GetVersionInfo($app).ProductVersion -ne $env:RELEASE_VERSION) { throw 'Wrong version installed.' }
+          # Exercise an in-place upgrade from the old filenames, including a same-version rebuild.
+          Rename-Item -LiteralPath $app -NewName '7ZipContextApp.exe'
+          Rename-Item -LiteralPath (Join-Path $target 'NestZipShell.dll') -NewName '7ZipContext.dll'
+          Run-Checked $download '/VERYSILENT'
+          if (Get-ChildItem -LiteralPath $target -Filter '7ZipContext*') { throw 'Legacy binaries survived the upgrade.' }
+          if (-not (Test-Path -LiteralPath (Join-Path $target 'NestZipShell.dll'))) { throw 'Missing shell DLL after upgrade.' }
           $created = (Get-Item $app).CreationTimeUtc
           Run-Checked $download '--smoke-test'
           if ((Get-Item $app).CreationTimeUtc -ne $created) { throw 'Second launch replaced the installation.' }
@@ -212,15 +166,10 @@ jobs:
           foreach ($item in @($app,$record,$shortcut) + $menus) { if (Test-Path -LiteralPath $item) { throw "Uninstall left $item behind." } }
           if ((Get-Content -LiteralPath $extra) -ne 'keep') { throw 'Uninstall changed unrelated data.' }
 
-      - name: Install and uninstall the MSI on the isolated runner
-        env:
-          TOOLCHAIN: ${{ matrix.toolchain }}
-        run: ./tests/InstallerTests.ps1 -Package "build/release-packages/NestZip-$env:RELEASE_VERSION-windows-x64-$env:TOOLCHAIN.msi" -AllowMachineInstall
-
       - name: Upload release packages
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: windows-x64-${{ matrix.toolchain }}-packages
+          name: windows-x64-packages
           path: build/release-packages/*
           if-no-files-found: error
           compression-level: 0
@@ -230,14 +179,12 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: windows-x64-${{ matrix.toolchain }}-test-logs
+          name: windows-x64-test-logs
           path: |
             build/Testing/Temporary/*.log
             build/*-tests.log
             build/toolchain-info.json
             build/deploy.log
-            build/package.log
-            build/msi-*.log
             build/update-helper-tests-*/*.log
             build/update-helper-tests-*/update-result.json
           if-no-files-found: ignore
@@ -247,13 +194,13 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: windows-x64-${{ matrix.toolchain }}-ui-previews
+          name: windows-x64-ui-previews
           path: build/native-previews/*
           if-no-files-found: ignore
           retention-days: 14
 
   assemble:
-    name: Verify both release variants
+    name: Verify Windows release
     needs: [version, build]
     runs-on: ubuntu-latest
     steps:
@@ -264,14 +211,13 @@ jobs:
         run: python3 tests/ReleaseNotesTests.py
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          pattern: windows-x64-*-packages
+          name: windows-x64-packages
           path: packages
-          merge-multiple: true
       - name: Verify and assemble release assets
         env:
           RELEASE_VERSION: ${{ needs.version.outputs.version }}
           RELEASE_COMMIT: ${{ needs.version.outputs.commit }}
-        run: python3 scripts/ci/Merge-ReleasePackages.py packages release --version "$RELEASE_VERSION" --commit "$RELEASE_COMMIT" --qt-version "$QT_VERSION" --repository "$GITHUB_REPOSITORY"
+        run: python3 scripts/ci/Merge-ReleasePackages.py packages release --version "$RELEASE_VERSION" --commit "$RELEASE_COMMIT" --qt-version "$QT_VERSION"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: windows-x64-release
@@ -299,7 +245,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Download both verified variants
+      - name: Download the verified Windows release
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: windows-x64-release
@@ -324,11 +270,6 @@ jobs:
           (cd mac-release && sha256sum "$dmg" | diff - SHA256SUMS-macos.txt)
           cp "mac-release/$dmg" release/
           (cd release && sha256sum "$dmg" changelog.json >> SHA256SUMS.txt)
-          if [[ "$GITHUB_REPOSITORY" == Nowaterisenough/7ZipContext ]]; then
-            legacy="7ZipContext-$RELEASE_VERSION-macos-arm64.dmg"
-            cp "release/$dmg" "release/$legacy"
-            (cd release && sha256sum "$legacy" >> SHA256SUMS.txt)
-          fi
 
       - name: Verify artifact checksums
         working-directory: release
@@ -367,10 +308,8 @@ jobs:
           fail_on_unmatched_files: true
           make_latest: true
           files: |
-            release/*.exe
-            release/*.msi
-            release/*.zip
+            release/NestZip-windows-x64.exe
             release/*.dmg
             release/changelog.json
-            release/build-info*.json
+            release/build-info.json
             release/SHA256SUMS.txt

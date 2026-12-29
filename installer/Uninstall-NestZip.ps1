@@ -2,7 +2,7 @@
 $ErrorActionPreference = 'Stop'
 $env:PSModulePath = [IO.Path]::Combine($PSHOME, 'Modules')
 $root = [IO.Path]::GetFullPath($PSScriptRoot).TrimEnd('\')
-$app = Join-Path $root '7ZipContextApp.exe'
+$app = Join-Path $root 'NestZip.exe'
 $entry = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{B8A0B7C1-7C5D-4B3A-9E1F-2A3B4C5D6E7F}_is1'
 $user = [Microsoft.Win32.Registry]::CurrentUser
 $lock = $null
@@ -31,12 +31,12 @@ try {
         if ([Windows.Forms.MessageBox]::Show($message, 'NestZip', 'YesNo', 'Question') -ne 'Yes') { exit 0 }
     }
     $lock = [IO.File]::Open((Join-Path $root '.7zipcontext-update.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
-    if (Get-Process 7ZipContextApp -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $app }) {
+    if (Get-Process NestZip -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $app }) {
         throw 'Please exit NestZip from the tray and try again.'
     }
     $manifestPath = Owned-Path 'update-manifest.json'
     $manifest = Get-Content -LiteralPath $manifestPath -Encoding UTF8 -Raw | ConvertFrom-Json
-    if ($manifest.format -ne 1 -or $manifest.architecture -ne 'x64' -or '7ZipContextApp.exe' -notin $manifest.files.path) {
+    if ($manifest.format -ne 1 -or $manifest.architecture -ne 'x64' -or 'NestZip.exe' -notin $manifest.files.path) {
         throw 'Invalid NestZip file manifest.'
     }
     $owned = foreach ($file in $manifest.files) {

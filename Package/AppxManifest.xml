@@ -18,7 +18,7 @@
 
   <Properties>
     <DisplayName>NestZip</DisplayName>
-    <PublisherDisplayName>7ZipContext</PublisherDisplayName>
+    <PublisherDisplayName>NestZip</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
     <uap10:AllowExternalContent>true</uap10:AllowExternalContent>
   </Properties>
@@ -34,7 +34,7 @@
   <Applications>
     <Application
       Id="App"
-      Executable="7ZipContextApp.exe"
+      Executable="NestZip.exe"
       uap10:TrustLevel="mediumIL"
       uap10:RuntimeBehavior="win32App">
       <uap:VisualElements
@@ -50,7 +50,7 @@
         <com:Extension Category="windows.comServer">
           <com:ComServer>
             <com:SurrogateServer DisplayName="NestZip Handler">
-              <com:Class Id="B8A0B7C1-7C5D-4B3A-9E1F-2A3B4C5D6E7F" Path="7ZipContext.dll" ThreadingModel="STA" />
+              <com:Class Id="B8A0B7C1-7C5D-4B3A-9E1F-2A3B4C5D6E7F" Path="NestZipShell.dll" ThreadingModel="STA" />
             </com:SurrogateServer>
           </com:ComServer>
         </com:Extension>

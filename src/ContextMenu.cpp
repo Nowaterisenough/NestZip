@@ -101,7 +101,7 @@ static std::filesystem::path DesktopExecutable()
 {
     wchar_t module[32768]{};
     GetModuleFileNameW(g_hInst, module, ARRAYSIZE(module));
-    return std::filesystem::path(module).parent_path() / L"7ZipContextApp.exe";
+    return std::filesystem::path(module).parent_path() / L"NestZip.exe";
 }
 
 IFACEMETHODIMP CExplorerCommand::GetIcon(IShellItemArray* psiItemArray, LPWSTR* ppszIcon)

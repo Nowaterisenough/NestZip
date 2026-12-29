@@ -3,7 +3,6 @@ param(
     [Parameter(Mandatory = $true)][string]$Sha256,
     [Parameter(Mandatory = $true)][string]$Version,
     [Parameter(Mandatory = $true)][string]$TargetDirectory,
-    [ValidateSet('portable','msi')][string]$Mode = 'portable',
     [int]$ParentPid = 0,
     [switch]$NoRestart
 )
@@ -14,7 +13,7 @@ $result = [ordered]@{ success = $false; version = $Version; error = ''; backup =
 $target = [IO.Path]::GetFullPath($TargetDirectory).TrimEnd('\')
 $packagePath = [IO.Path]::GetFullPath($Package)
 $resultFile = Join-Path (Split-Path -Parent $packagePath) 'update-result.json'
-$executable = Join-Path $target '7ZipContextApp.exe'
+$executable = Join-Path $target 'NestZip.exe'
 $lock = $null; $stage = ''; $backup = ''; $installed = @{}; $saved = @(); $mayRestart = $false
 
 function Safe-Path([string]$Root, [string]$Relative) {
@@ -72,113 +71,98 @@ try {
         }
     }
     $mayRestart = $true
-    foreach ($running in @(Get-Process 7ZipContextApp -ErrorAction SilentlyContinue)) {
+    foreach ($running in @(Get-Process NestZip -ErrorAction SilentlyContinue)) {
         if ($running.Path -and [IO.Path]::GetFullPath($running.Path) -eq $executable) { $mayRestart = $false; throw 'Another application task is still running.' }
     }
-    if ($Mode -eq 'msi') {
-        $installer = Join-Path $env:SystemRoot 'System32\msiexec.exe'
-        $database = $null; $windowsInstaller = New-Object -ComObject WindowsInstaller.Installer
-        try {
-            $database = $windowsInstaller.OpenDatabase($packagePath, 0)
-            foreach ($property in @{ ProductVersion = $Version; UpgradeCode = '{A1B2C3D4-0000-4B3A-9E1F-000000000001}' }.GetEnumerator()) {
-                $view = $database.OpenView("SELECT Value FROM Property WHERE Property = '$($property.Key)'"); $view.Execute()
-                try { if ($view.Fetch().StringData(1) -ne $property.Value) { throw 'Installer identity does not match the release.' } }
-                finally { $view.Close(); [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($view) }
-            }
-        } finally {
-            if ($database) { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($database) }
-            [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($windowsInstaller)
+    $lock = [IO.File]::Open((Join-Path $target '.7zipcontext-update.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+    $operation = [guid]::NewGuid().ToString('N')
+    $stage = Safe-Path $target ('.7zipcontext-update-stage-'+$operation)
+    New-Item -ItemType Directory -Path $stage | Out-Null
+
+    # Hold the verified download read-only until its native extractor exits.
+    $download = [IO.File]::Open($packagePath, 'Open', 'Read', 'Read')
+    try {
+        if ((Get-FileHash -InputStream $download -Algorithm SHA256).Hash -ne $Sha256) { throw 'Update checksum mismatch.' }
+        if ([IO.Path]::GetExtension($packagePath) -ne '.exe' -or
+            [Diagnostics.FileVersionInfo]::GetVersionInfo($packagePath).ProductVersion -ne $Version) {
+            throw 'Installer version does not match the release.'
         }
-        $process = Start-Process -FilePath $installer -ArgumentList @('/i',('"'+$packagePath+'"'),'/passive','/norestart') -Verb RunAs -WindowStyle Hidden -PassThru
-        $process.WaitForExit()
-        if ($process.ExitCode -notin 0,3010) { throw "Installer failed: $($process.ExitCode)" }
-        if ([Diagnostics.FileVersionInfo]::GetVersionInfo($executable).ProductVersion -ne $Version) { throw 'Installer completed, but the target application has not been updated.' }
-        $result.success = $true
-    } else {
-        $lock = [IO.File]::Open((Join-Path $target '.7zipcontext-update.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
-        Add-Type -AssemblyName System.IO.Compression.FileSystem
-        $archive = [IO.Compression.ZipFile]::OpenRead($packagePath)
-        try {
-            $manifestEntry = @($archive.Entries | Where-Object FullName -EQ 'update-manifest.json')
-            if ($manifestEntry.Count -ne 1 -or $manifestEntry[0].Length -gt 4194304) { throw 'Update manifest is missing or too large.' }
-            $reader = New-Object IO.StreamReader($manifestEntry[0].Open(),[Text.Encoding]::UTF8)
-            try { $manifest = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
-            if ($manifest.format -ne 1 -or $manifest.version -ne $Version -or $manifest.architecture -ne 'x64' -or @($manifest.files).Count -gt 10000) { throw 'Update manifest does not match the release.' }
-            $expected = @{}; $total = [long]0
-            foreach ($file in $manifest.files) {
-                $relative = [string]$file.path; Check-ManifestPath $relative
-                if ($expected.ContainsKey($relative) -or $file.sha256 -notmatch '^[a-fA-F0-9]{64}$' -or $null -eq $file.size -or [long]$file.size -lt 0 -or [long]$file.size -gt 2147483648) { throw 'Invalid update manifest entry.' }
-                $expected[$relative] = $file; $total += [long]$file.size
-                if ($total -gt 2147483648) { throw 'Update unpacked size exceeds the limit.' }
-            }
-            foreach ($required in '7ZipContextApp.exe','Apply-Update.ps1','Qt6Core.dll','Qt6Gui.dll','Qt6Widgets.dll','Qt6Network.dll','Qt6Svg.dll','plugins/platforms/qwindows.dll') {
-                if (-not $expected.ContainsKey($required)) { throw "Incomplete runtime: $required" }
-            }
-            $found = @{}
-            foreach ($entry in $archive.Entries) {
-                if ($entry.FullName.EndsWith('/')) { [void](Safe-Path $target $entry.FullName.TrimEnd('/')); continue }
-                [void](Safe-Path $target $entry.FullName)
-                if ($found.ContainsKey($entry.FullName)) { throw 'Duplicate update archive entry.' }
-                $found[$entry.FullName] = $entry
-                if ($entry.FullName -ne 'update-manifest.json' -and (-not $expected.ContainsKey($entry.FullName) -or $entry.Length -ne [long]$expected[$entry.FullName].size)) { throw 'Unexpected update archive contents.' }
-            }
-            if ($found.Count -ne $expected.Count+1) { throw 'Update archive is incomplete.' }
-            $operation = [guid]::NewGuid().ToString('N')
-            $stage = Safe-Path $target ('.7zipcontext-update-stage-'+$operation)
-            $backup = Safe-Path $target ('.7zipcontext-update-backup-'+$operation)
-            New-Item -ItemType Directory -Path $stage,$backup | Out-Null
-            foreach ($relative in $found.Keys) {
-                $destination = Safe-Path $stage $relative
-                [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination)) | Out-Null
-                $input = $found[$relative].Open(); $output = [IO.File]::Open($destination,[IO.FileMode]::CreateNew)
-                try { $input.CopyTo($output) } finally { $output.Dispose(); $input.Dispose() }
-                if ($relative -ne 'update-manifest.json' -and (Get-FileHash -LiteralPath $destination).Hash -ne $expected[$relative].sha256) { throw 'Extracted update file checksum mismatch.' }
-                Check-Links (Safe-Path $target $relative)
-            }
-        } finally { $archive.Dispose() }
-        $replace = @($expected.Keys) + 'update-manifest.json'
-        $previousManifest = Join-Path $target 'update-manifest.json'
-        if (Test-Path -LiteralPath $previousManifest) {
-            Check-Links $previousManifest
-            if ((Get-Item -LiteralPath $previousManifest).Length -gt 4194304) { throw 'Previous manifest is too large.' }
-            $previous = Get-Content -LiteralPath $previousManifest -Raw | ConvertFrom-Json
-            if ($previous.format -ne 1 -or $previous.architecture -ne 'x64' -or @($previous.files).Count -gt 10000) { throw 'Invalid previous manifest.' }
-            $previousPaths = @{}
-            foreach ($file in $previous.files) {
-                Check-ManifestPath ([string]$file.path)
-                if ($previousPaths.ContainsKey([string]$file.path) -or $file.sha256 -notmatch '^[a-fA-F0-9]{64}$') { throw 'Invalid previous manifest entry.' }
-                $previousPaths[[string]$file.path] = $true
-                $path = Safe-Path $target ([string]$file.path)
-                Check-Links $path
-                if (-not $expected.ContainsKey([string]$file.path) -and (Test-Path -LiteralPath $path -PathType Leaf) -and (Get-FileHash -LiteralPath $path).Hash -eq $file.sha256) { $replace += [string]$file.path }
-            }
+        $extract = New-Object Diagnostics.ProcessStartInfo
+        $extract.FileName = $packagePath
+        $extract.Arguments = '--extract-update'
+        $extract.WorkingDirectory = $stage
+        $extract.UseShellExecute = $false
+        $extract.CreateNoWindow = $true
+        $process = [Diagnostics.Process]::Start($extract)
+        if (-not $process.WaitForExit(60000)) { $process.Kill(); $process.WaitForExit(); throw 'Extraction timed out.' }
+        if ($process.ExitCode -ne 0) { throw "Extraction failed: $($process.ExitCode)" }
+    } finally { $download.Dispose() }
+
+    $manifestPath = Join-Path $stage 'update-manifest.json'
+    Check-Links $manifestPath
+    if ((Get-Item -LiteralPath $manifestPath).Length -gt 4194304) { throw 'Update manifest is too large.' }
+    $manifest = Get-Content -LiteralPath $manifestPath -Encoding UTF8 -Raw | ConvertFrom-Json
+    if ($manifest.format -ne 1 -or $manifest.version -ne $Version -or $manifest.architecture -ne 'x64' -or
+        $manifest.toolchain -ne 'ucrt' -or @($manifest.files).Count -gt 10000) { throw 'Update manifest does not match the release.' }
+    $expected = @{}
+    foreach ($file in $manifest.files) {
+        $relative = [string]$file.path
+        Check-ManifestPath $relative
+        $path = Safe-Path $stage $relative
+        Check-Links $path
+        if ($expected.ContainsKey($relative) -or $file.sha256 -notmatch '^[a-fA-F0-9]{64}$' -or
+            (Get-Item -LiteralPath $path).Length -ne $file.size -or (Get-FileHash -LiteralPath $path).Hash -ne $file.sha256) {
+            throw 'Extracted update file checksum mismatch.'
         }
-        foreach ($relative in $replace) {
-            $path = Safe-Path $target $relative; Check-Links $path
-            if (Test-Path -LiteralPath $path -PathType Container) { throw 'An update file conflicts with an existing directory.' }
-        }
-        foreach ($relative in ($replace | Sort-Object -Unique)) {
-            $path = Safe-Path $target $relative
-            if (Test-Path -LiteralPath $path) { Move-OwnedFile $path (Safe-Path $backup $relative); $saved += $relative }
-            $new = Safe-Path $stage $relative
-            if (Test-Path -LiteralPath $new) {
-                $newHash = (Get-FileHash -LiteralPath $new).Hash
-                Move-OwnedFile $new $path; $installed[$relative] = $newHash
-            }
-        }
-        if ([Diagnostics.FileVersionInfo]::GetVersionInfo($executable).ProductVersion -ne $Version) { throw 'Updated executable version does not match the release.' }
-        # A real launch check catches missing runtime DLLs before accepting the update.
-        Add-Type 'using System.Runtime.InteropServices; public static class UpdateErrorMode { [DllImport("kernel32.dll")] public static extern uint SetErrorMode(uint mode); }'
-        [void][UpdateErrorMode]::SetErrorMode(0x8003)
-        # ShellExecute does not reliably inherit the caller's error mode.
-        $smokeInfo = New-Object Diagnostics.ProcessStartInfo
-        $smokeInfo.FileName = $executable; $smokeInfo.Arguments = '--smoke-test'; $smokeInfo.WorkingDirectory = $target
-        $smokeInfo.UseShellExecute = $false; $smokeInfo.CreateNoWindow = $true; $smokeInfo.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
-        $smoke = [Diagnostics.Process]::Start($smokeInfo)
-        if (-not $smoke.WaitForExit(20000)) { $smoke.Kill(); $smoke.WaitForExit(); throw 'Updated application did not start.' }
-        if ($smoke.ExitCode -ne 0) { throw "Updated application startup failed: $($smoke.ExitCode)" }
-        $result.success = $true; $result.backup = $backup
+        $expected[$relative] = $file
     }
+    foreach ($required in 'NestZip.exe','NestZipShell.dll','Apply-Update.ps1','Uninstall-NestZip.ps1','Qt6Core.dll','Qt6Gui.dll','Qt6Widgets.dll','Qt6Network.dll','Qt6Svg.dll','plugins/platforms/qwindows.dll') {
+        if (-not $expected.ContainsKey($required)) { throw "Incomplete runtime: $required" }
+    }
+    $backup = Safe-Path $target ('.7zipcontext-update-backup-'+$operation)
+    New-Item -ItemType Directory -Path $backup | Out-Null
+    $replace = @($expected.Keys) + 'update-manifest.json'
+    $previousManifest = Join-Path $target 'update-manifest.json'
+    if (Test-Path -LiteralPath $previousManifest) {
+        Check-Links $previousManifest
+        if ((Get-Item -LiteralPath $previousManifest).Length -gt 4194304) { throw 'Previous manifest is too large.' }
+        $previous = Get-Content -LiteralPath $previousManifest -Raw | ConvertFrom-Json
+        if ($previous.format -ne 1 -or $previous.architecture -ne 'x64' -or @($previous.files).Count -gt 10000) { throw 'Invalid previous manifest.' }
+        $previousPaths = @{}
+        foreach ($file in $previous.files) {
+            Check-ManifestPath ([string]$file.path)
+            if ($previousPaths.ContainsKey([string]$file.path) -or $file.sha256 -notmatch '^[a-fA-F0-9]{64}$') { throw 'Invalid previous manifest entry.' }
+            $previousPaths[[string]$file.path] = $true
+            $path = Safe-Path $target ([string]$file.path)
+            Check-Links $path
+            if (-not $expected.ContainsKey([string]$file.path) -and (Test-Path -LiteralPath $path -PathType Leaf) -and (Get-FileHash -LiteralPath $path).Hash -eq $file.sha256) { $replace += [string]$file.path }
+        }
+    }
+    foreach ($relative in $replace) {
+        $path = Safe-Path $target $relative; Check-Links $path
+        if (Test-Path -LiteralPath $path -PathType Container) { throw 'An update file conflicts with an existing directory.' }
+    }
+    foreach ($relative in ($replace | Sort-Object -Unique)) {
+        $path = Safe-Path $target $relative
+        if (Test-Path -LiteralPath $path) { Move-OwnedFile $path (Safe-Path $backup $relative); $saved += $relative }
+        $new = Safe-Path $stage $relative
+        if ($relative -eq 'update-manifest.json' -or $expected.ContainsKey($relative)) {
+            $newHash = (Get-FileHash -LiteralPath $new).Hash
+            Move-OwnedFile $new $path; $installed[$relative] = $newHash
+        }
+    }
+    if ([Diagnostics.FileVersionInfo]::GetVersionInfo($executable).ProductVersion -ne $Version) { throw 'Updated executable version does not match the release.' }
+    # A real launch check catches missing runtime DLLs before accepting the update.
+    Add-Type 'using System.Runtime.InteropServices; public static class UpdateErrorMode { [DllImport("kernel32.dll")] public static extern uint SetErrorMode(uint mode); }'
+    [void][UpdateErrorMode]::SetErrorMode(0x8003)
+    # ShellExecute does not reliably inherit the caller's error mode.
+    $smokeInfo = New-Object Diagnostics.ProcessStartInfo
+    $smokeInfo.FileName = $executable; $smokeInfo.Arguments = '--smoke-test'; $smokeInfo.WorkingDirectory = $target
+    $smokeInfo.UseShellExecute = $false; $smokeInfo.CreateNoWindow = $true; $smokeInfo.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
+    $smoke = [Diagnostics.Process]::Start($smokeInfo)
+    if (-not $smoke.WaitForExit(20000)) { $smoke.Kill(); $smoke.WaitForExit(); throw 'Updated application did not start.' }
+    if ($smoke.ExitCode -ne 0) { throw "Updated application startup failed: $($smoke.ExitCode)" }
+    $result.success = $true; $result.backup = $backup
 } catch {
     $result.error = $_.Exception.Message
     if ($backup) {

@@ -1292,7 +1292,7 @@ QWidget* ArchiveWindow::makeSettingsPage(bool about) {
 #ifdef Q_OS_MACOS
             silentHint = QStringLiteral("请将发行版拖到可写的应用程序目录");
 #else
-            silentHint = QStringLiteral("请使用当前用户安装版或可写目录中的便携版");
+            silentHint = QStringLiteral("请检查程序目录的写入权限和更新脚本");
 #endif
         }
         silentUpdate_ = toggle("silentUpdate", "静默更新", silentHint, &UpdateManager::setSilentInstall, true);

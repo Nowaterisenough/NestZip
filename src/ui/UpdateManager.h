@@ -25,7 +25,7 @@ public:
     enum class State { Idle, Checking, Available, Downloading, Ready, Installing, Error, DownloadFailed };
     explicit UpdateManager(QObject* parent = nullptr, QNetworkAccessManager* network = nullptr,
                            QString currentVersion = {}, QString repository = {}, QString applicationDirectory = {},
-                           QString cacheDirectory = {}, QString mode = {}, QString settingsPath = {});
+                           QString cacheDirectory = {}, QString settingsPath = {});
     ~UpdateManager() override;
     State state() const { return state_; }
     QString status() const { return status_; }
@@ -64,7 +64,7 @@ public:
     void download();
     void cancel();
     bool install(QString& error, bool restart = true);
-    static bool parseRelease(const QByteArray& data, const QString& repository, const QString& mode, UpdateRelease& release, QString& error, const QString& toolchain = {});
+    static bool parseRelease(const QByteArray& data, const QString& repository, UpdateRelease& release, QString& error);
     static bool parseChecksum(const QByteArray& data, const QString& filename, QByteArray& checksum);
     static bool newer(const QString& candidate, const QString& current);
 signals:
@@ -83,7 +83,7 @@ private:
     void configureReply(class QNetworkReply* reply);
     void pollInstallation();
     void stopInstallationMonitor();
-    QString currentVersion_, repository_, applicationDirectory_, cacheDirectory_, mode_;
+    QString currentVersion_, repository_, applicationDirectory_, cacheDirectory_;
     QString status_ = QStringLiteral("尚未检查更新"), packagePath_, workDirectory_;
     bool autoCheck_ = true;
     bool supportsSilentInstall_ = false;

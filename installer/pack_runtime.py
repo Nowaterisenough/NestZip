@@ -10,19 +10,12 @@ import sys
 def pack(stage: Path, work: Path) -> None:
     manifest = stage / 'update-manifest.json'
     release = json.loads(manifest.read_text(encoding='utf-8'))
-    # The runtime already contains the app-local MSVC DLLs.
-    release['files'] = [entry for entry in release['files'] if entry['path'] != 'vc_redist.x64.exe']
     resources = []
     entries = []
-    files = release['files'] + [{'path': manifest.name}, {'path': 'Uninstall-NestZip.ps1'}]
-    (work / manifest.name).write_text(json.dumps(release, indent=2), encoding='utf-8')
+    files = release['files'] + [{'path': manifest.name}]
     for number, item in enumerate(files, 201):
         relative = item['path']
         source = stage / relative
-        if relative == manifest.name:
-            source = work / manifest.name
-        elif relative == 'Uninstall-NestZip.ps1':
-            source = Path(__file__).with_name(relative)
         if not source.is_file() or source.is_symlink():
             raise ValueError(f'Missing runtime file: {relative}')
         if any(part in ('', '.', '..') for part in relative.split('/')) or any(

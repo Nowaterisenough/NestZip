@@ -29,7 +29,7 @@ ctest --test-dir build/mac --output-on-failure
 cmake --build build/mac --target mac-package
 ```
 
-`build/mac/dist` 中包含已打包 Qt 运行库的应用和磁盘映像。`macOS` 工作流生成包含临时签名应用的 DMG 和 SHA-256 清单。正式发布时与两个 Windows 构建使用同一版本号。
+`build/mac/dist` 中包含已打包 Qt 运行库的应用和磁盘映像。`macOS` 工作流生成包含临时签名应用的 DMG 和 SHA-256 清单。正式发布时与 Windows 构建使用同一版本号。
 
 ## 界面与使用
 
@@ -77,13 +77,13 @@ cmake --build build/mac --target mac-package
 - “每个版本”跟随 GitHub 最新正式版。“每日版”选取最近一次 UTC 20:00 前发布的最高版本。“稳定版”选取本周一 UTC 00:00 时已发布至少 72 小时的最高版本。后两者查看最近 100 条发布记录，均排除草稿、预发布和不符合项目格式的标签。
 - “更新内容”优先显示当前版本到待安装版本之间的变化。没有待安装版本时显示上次升级的变化。右上角可切换到当前版本及之前 10、20、50 或 100 个版本。跨版本按类别合并去重，标注来源版本。文档和构建信息可以展开查看。
 - “何时显示更新内容”可选更新前、更新后或关闭。手动打开日志不受影响。更新后的提示只在托盘弹窗可见且空闲时显示，支持“今天不再弹出”。
-- 在可写目录安装的 macOS 发行版、Windows 当前用户版和便携版默认启用“自动下载更新”和“静默更新”。已有的自动检查、自动下载偏好优先。每 24 小时最多主动下载一次，取消的版本等待手动重试。
+- 在可写目录安装的 macOS 发行版和 Windows 当前用户版默认启用“自动下载更新”和“静默更新”。已有的自动检查、自动下载偏好优先。每 24 小时最多主动下载一次，取消的版本等待手动重试。
 - 新版校验通过后，托盘弹窗收起、没有任务、队列或临时输入时会自动安装并重启到托盘。有待处理内容时会等到主动退出再安装，安装完成后保持退出。关闭“静默更新”后可点击“安装并重启”。下载完成后点“取消”可跳过本版本的自动安装。
 - 重新启动后，会按这个版本的校验清单验证已有下载，校验通过可直接复用。安装前再次校验，内容发生变化需重新下载。
 
 通用组件、内置日志与跨项目同步方式见[更新组件说明](components/updates/README.md)。
 
-GitHub 仓库已更名为 NestZip。7-Zip Context v1.0.68 及更早版本会校验下载地址中的旧仓库名。首次升级时，请从 [Releases](https://github.com/Nowaterisenough/NestZip/releases) 下载以 NestZip 开头的安装包并手动安装一次。NestZip 沿用原有设置和密码库，后续通过固定仓库 ID 检查更新。
+从旧版升级时，请先退出托盘程序，再从 [Releases](https://github.com/Nowaterisenough/NestZip/releases) 下载并运行新版 EXE。旧版全机安装用户请先通过 Windows“已安装的应用”卸载原程序。设置和密码库可继续使用。
 
 更新来源为项目 GitHub Releases。下载前核对仓库与版本对应的附件名称，下载后校验长度和 `SHA256SUMS.txt` 中的 SHA-256；下载可取消，校验失败不能安装。当前公开版本尚未提供对应更新附件时，会明确提示缺少可校验更新包。
 
@@ -91,9 +91,9 @@ GitHub 仓库已更名为 NestZip。7-Zip Context v1.0.68 及更早版本会校�
 
 “安装并重启”和托盘菜单中的“退出”会结束应用进程，不受普通窗口“关闭后收回托盘”的行为影响。如果更新组件失败或异常退出，仍在运行的界面会显示错误并恢复重试入口，已校验的安装包保留；重试会归档上一份更新结果。
 
-Windows 当前用户版和便携版通过完整 ZIP 更新运行库，逐文件验证 `update-manifest.json`，备份原程序文件并在替换后执行启动检查；失败时回滚。未列入发行清单的文件保留，旧清单中已被用户修改的废弃文件也保留。备份位于程序目录的 `.7zipcontext-update-backup-*`，下载与更新结果位于 `%LOCALAPPDATA%\7ZipContext\updates`。程序目录必须可写。
+Windows 使用校验后的单文件 EXE 在临时目录解包，逐文件验证 `update-manifest.json`，备份原程序文件并在替换后执行启动检查；失败时回滚。未列入发行清单的文件保留，旧清单中已被用户修改的废弃文件也保留。备份位于程序目录的 `.7zipcontext-update-backup-*`，下载与更新结果位于 `%LOCALAPPDATA%\7ZipContext\updates`。程序目录必须可写。
 
-通过项目 MSI 安装的版本使用 MSI 升级，安装时 Windows 会请求管理员权限；取消授权或安装失败会报告结果。密码单与设置位于 AppData，不随程序文件替换。手动填写但尚未保存的密码、队列及任务记录不会跨重启保留。
+密码单与设置位于 AppData，不随程序文件替换。手动填写但尚未保存的密码、队列及任务记录不会跨重启保留。
 
 ## 输出行为
 
@@ -114,13 +114,13 @@ APK、Office 文档、EPUB 等使用 ZIP 容器的成品格式不自动拆开或
 同一程序也提供无窗口的自动解压入口，使用已保存的密码单并输出进度和结果 JSON。输出目录、报告路径需为绝对路径，报告文件不能已存在：
 
 ```powershell
-./7ZipContextApp.exe --extract-auto --output "D:\自动解压" --report "D:\解压报告.json" "D:\example.7z.001"
+./NestZip.exe --extract-auto --output "D:\自动解压" --report "D:\解压报告.json" "D:\example.7z.001"
 ```
 
 路径参数也可以直接传入整个目录，或同时传入文件、目录、分卷及普通媒体；命令行显式执行 `--extract-auto` 相当于加入输入并点击开始，与界面共用扫描和 `ArchiveController::start` 处理流程，从解压、递归到清理、整理均由程序完成：
 
 ```powershell
-./7ZipContextApp.exe --extract-auto --output "D:\整理结果" --report "D:\整理报告.json" "D:\全部输入"
+./NestZip.exe --extract-auto --output "D:\整理结果" --report "D:\整理报告.json" "D:\全部输入"
 ```
 
 可加上 `--password-list "D:\密码单.txt"`，在开始任务前通过软件导入该密码单并启用。该参数接收绝对文件路径，文件每行一个密码，导入后按 Windows 账户加密保存；命令行参数和报告均不包含密码内容。原始文本文件不会由软件删除。
@@ -139,19 +139,10 @@ Windows 11 的 NestZip 子菜单对文件和文件夹提供“解压到此处”
 
 ## 构建
 
-要求 Windows 11、CMake 3.21+、Qt 6.6+（Widgets、Network、Svg、Test），以及与 Qt ABI 匹配、支持 C++20 的 MSVC 或 MinGW-w64。优先从已有 `CMakeCache.txt`、`qmake6 -query QT_INSTALL_PREFIX` 或 Qt 安装目录发现工具链。首次构建需要初始化已固定版本的子模块：
+要求 Windows 11、MSYS2 UCRT64 GCC、CMake 3.21+、Ninja 和对应的 Qt 6.12（Widgets、Network、Svg、Test）。首次构建需要初始化已固定版本的子模块：
 
 ```powershell
 git submodule update --init --recursive
-```
-
-Visual Studio 2022 / Build Tools 与匹配的 MSVC Qt（如果 Qt 尚不在 CMake 搜索路径，添加 `-DCMAKE_PREFIX_PATH=<Qt 安装目录>`）：
-
-```powershell
-cmake -S . -B build -G "Visual Studio 17 2022" -A x64
-cmake --build build --config Release
-ctest --test-dir build -C Release --output-on-failure
-cmake --install build --config Release
 ```
 
 MinGW-w64 / MSYS2 UCRT64 与匹配的 Qt（将对应 `bin` 目录添加到当前终端 PATH）：
@@ -164,7 +155,7 @@ ctest --test-dir build --output-on-failure
 cmake --install build
 ```
 
-`cmake --install` 生成完整的 `build/install` 目录，包括 `7ZipContext.dll`、`7ZipContextApp.exe`、Qt 运行库、平台插件和编译器依赖。从这个目录直接运行 EXE 可以使用托盘弹窗，无需注册右键菜单。分发时需保留整个目录，不能只复制 EXE。
+`cmake --install` 生成完整的 `build/install` 目录，包括 `NestZipShell.dll`、`NestZip.exe`、Qt 运行库、平台插件和编译器依赖。从这个目录直接运行 EXE 可以使用托盘弹窗，无需注册右键菜单。分发时需保留整个目录，不能只复制 EXE。
 
 ## 自动编译与发布
 
@@ -177,37 +168,16 @@ GitHub Actions 工作流为 `.github/workflows/build.yml`，名称是 **Build an
 | 向 `main` 提交 Pull Request | 编译、测试、打包并保存 Actions artifacts，不发布 Release |
 | 在 Actions 页面选择 Run workflow | 可选择是否发布；仅在 `main` 分支且勾选 `publish` 时发布 |
 
-自动版本以当前提交可达的最高 `vX.Y.Z` 标签为基础，将后续提交数量加到修订号；没有标签时使用 `1.0.提交数`。同一提交重跑使用相同版本。版本号同步到程序、MSI、更新清单和包内的 AppxManifest，已有标签指向其他提交时会拒绝发布，不移动标签。标签需要使用三个数字部分；MSI 限制主版本、次版本不超过 255，修订号不超过 65535。
+自动版本以当前提交可达的最高 `vX.Y.Z` 标签为基础，将后续提交数量加到修订号；没有标签时使用 `1.0.提交数`。同一提交重跑使用相同版本。版本号同步到程序、更新清单和包内的 AppxManifest，已有标签指向其他提交时会拒绝发布，不移动标签。标签需要使用三个数字部分；主版本、次版本不超过 255，修订号不超过 65535。
 
-发布附件包括：
+每次发布提供两个安装包。
 
-- `NestZip-windows-x64.exe` 是 Windows 单文件自安装包。首次确认目录后，程序直接解压并校验 Qt 桌面应用、插件和 MSVC 运行库，然后打开托盘弹窗。默认位置为 `%LOCALAPPDATA%\Programs\NestZip`。
-- `NestZip-版本-windows-x64-msvc.msi` / `-msvc-portable.zip`：MSVC 构建的安装包和便携包。
-- `NestZip-版本-windows-x64-ucrt.msi` / `-ucrt-portable.zip`：MSYS2 UCRT64 GCC 构建的安装包和便携包。
-- `NestZip-版本-macos-arm64.dmg` 包含 Apple Silicon 应用。
-- `changelog.json` 按版本保存分类更新内容，供应用直接读取。
-- 两套 MSI 是同一应用的替代构建；安装同版本的另一套 MSI 会替换现有安装，不并排安装。便携包应解压到各自独立的目录。
-- 历史版本的安装包仍使用 7ZipContext 前缀。无工具链后缀的 Windows 兼容包对应 MSVC。
-- `SHA256SUMS.txt`：发布附件的 SHA-256 校验值。
-- `build-info-msvc.json` / `build-info-ucrt.json`：各自的编译器名称、实际版本、Qt 版本、源码提交和打包检查结果；`build-info.json` 汇总两个构建。
+- Windows x86-64 使用 `NestZip-windows-x64.exe`。应用、右键扩展和原生安装程序均使用 MSYS2 UCRT64 GCC 构建。默认安装目录为 `%LOCALAPPDATA%\Programs\NestZip`。
+- macOS Apple Silicon 使用 `NestZip-版本-macos-arm64.dmg`。
 
-工作流在 `windows-latest` 上并行构建 MSVC 和 MSYS2 UCRT64 两个版本，Qt 固定为 6.12.1。MSVC 动态选择最新已安装的稳定 Visual Studio 和最高版本的 C++ 工具集；UCRT64 先完整更新 MSYS2，再安装仓库中的最新 GCC。两套均用 Ninja，记录实际编译器和 Qt 版本。MSVC Qt 使用兼容的 `win64_msvc2022_64` 二进制包，aqtinstall 固定为支持按架构下载的提交 `5a49f2b391ae8ee1d3c0dd87f8b33c1d49a4deb7`；UCRT64 从 pacman 安装 `qt6-base` 和 `qt6-svg`。配置阶段检查两套 Qt 均与指定版本一致；MSYS2 滚动仓库升级 Qt 后应协调更新 Qt 版本，不能静默混用。
+工作流使用 Qt 6.12.1。Windows 会验证解包结果、应用启动、更新回滚、首次安装、重复启动和卸载。macOS 验证应用签名并生成磁盘映像。发布时附带校验清单 `SHA256SUMS.txt`、更新日志 `changelog.json` 和 Windows 构建信息 `build-info.json`。
 
-两个 Windows 构建各自运行九组程序测试、Windows PowerShell 更新/回滚测试、原生界面截图和 MSI/便携包校验，并在隔离 runner 上实际安装 MSI、检查启动和右键菜单、卸载并验证清理结果。MSVC 包携带对应 CRT；UCRT64 包递归收集 GCC、Qt 和插件依赖 DLL，并在只保留系统目录的 PATH 下验证启动。同一工作流还会调用 macOS 构建并验证 DMG。发布前核对源码提交、版本、工具链和文件摘要，把 DMG 与日志加入统一校验清单，随后一次性发布全部附件。任一构建或校验失败均不发布。WiX 及扩展固定为 6.0.2，Actions 固定到具体提交。每套的日志、截图和包分别保存在带 `msvc` / `ucrt` 后缀的 Actions artifacts，合并产物为 `windows-x64-release`。
-
-无需配置个人访问令牌，发布使用 GitHub 自动提供的 `GITHUB_TOKEN`；只有发布任务请求 `contents: write` 权限。工作流必须先提交并推送到 GitHub 才会触发。
-
-在 Windows 本地验证打包流程前，请安装 .NET 8 SDK 并完成 CMake 构建。MSVC 打包需要 Python 3 和 Visual Studio 开发人员 PowerShell，使用仓库内的 7-Zip LZMA 解码器生成自安装 EXE。
-
-```powershell
-cmake -S . -B build -D7ZIPCONTEXT_VERSION=1.1.0
-cmake --build build --config Release
-cmake --install build --config Release --prefix build/ci-install
-./tests/ReleaseVersionTests.ps1
-./scripts/ci/Build-WindowsPackages.ps1 -Version 1.1.0 -Toolchain msvc -InstallDir build/ci-install -OutputDir build/release-local
-```
-
-打包时指定 `-Toolchain msvc` 或 `-Toolchain ucrt`，并通过 `-BuildDirectory` 指定生成 `toolchain-info.json` 的构建目录（默认为 `build`）。脚本核对实际构建元数据与所选工具链；MSVC 自动复制 x64 CRT，UCRT64 由 CMake 部署对应运行库。输出目录必须为空。脚本只构建并核验安装包，不会安装 MSI 或注册本机右键菜单。
+本地打包需要 PowerShell 7、Python 3、UCRT64 的 `gcc`、`g++`、`windres` 和 Windows SDK 的 `MakeAppx.exe`。完成 `cmake --install build` 后运行 `installer/build-installer.bat`，生成 `build/installer/NestZip-windows-x64.exe`。输出目录需为空。
 
 ## 测试
 
@@ -223,7 +193,7 @@ cmake --install build --config Release --prefix build/ci-install
 
 `InputDiscoveryTests` 验证混合目录展开、分卷自动补全、重复输入去重、辅助文件识别、普通媒体复制校验、空目录跳过、无法识别输入的错误回传及取消后台扫描。实际 Qt 拖放事件覆盖托盘弹窗上的多文件和文件夹输入，验证连续添加只更新队列且不产生输出，点击“开始解压”后统一完成整理。手动和自动解压均验证保存位置留空时输出到各源目录、媒体直接存放，以及取消扫描不会启动解压。日志位于 `build/input-tests.log`。
 
-`UpdateTests` 使用模拟网络验证正式版版本号、仓库附件路径、重复附件/校验条目、下载末尾数据、SHA-256 不匹配、HTTP 失败、跳转限制及取消重试。`UpdateHelperTests.ps1` 在隔离目录中使用真实运行库验证完整替换、原文件备份、路径穿越拒绝、清单校验、无关文件保留及启动失败回滚。失败启动由合法的测试 EXE 返回错误码模拟，不通过损坏系统或 Qt DLL 触发 Windows 错误弹窗。测试不会安装 MSI、停止常驻程序或修改实际安装目录。
+`UpdateTests` 使用模拟网络验证正式版版本号、仓库附件路径、重复附件/校验条目、下载末尾数据、SHA-256 不匹配、HTTP 失败、跳转限制及取消重试。`UpdateHelperTests.ps1` 在隔离目录中使用真实运行库验证完整替换、原文件备份、路径穿越拒绝、清单校验、无关文件保留及启动失败回滚。失败启动由合法的测试 EXE 返回错误码模拟，不通过损坏系统或 Qt DLL 触发 Windows 错误弹窗。测试不会停止常驻程序或修改实际安装目录。
 
 `DesktopLifecycleTests` 在独立进程中验证弹窗可见、后台驻留及关闭收起后都能明确退出，确保收起行为不会拦截更新退出。
 
@@ -234,7 +204,7 @@ cmake --build build --target RenderUiReferences
 ./build/RenderUiReferences.exe ./build/native-previews
 ```
 
-MSVC 多配置构建需添加对应的 `--config Release`，程序位于 `build/Release`。预览目录中的 `render-info.json` 记录实际 DPI、字体和像素尺寸；视觉检查以这些原生渲染图为准。
+预览目录中的 `render-info.json` 记录实际 DPI、字体和像素尺寸；视觉检查以这些原生渲染图为准。
 
 另可将本机生成的加密 RAR 分卷作为参数传给 `ArchiveTests.exe`：密码为 `test-secret`，内容为同目录下的 `payload.bin`。测试会验证加密文件头、跨卷解压、字节一致性和缺少末卷的错误回传。
 
@@ -242,17 +212,17 @@ MSVC 多配置构建需添加对应的 `--config Release`，程序位于 `build/
 
 ## 安装程序和右键菜单
 
-双击 `NestZip-windows-x64.exe` 后，点“安装”使用默认目录，或点“更改位置…”选择文件夹后直接安装。程序会在所选目录下创建 `NestZip` 子目录。如果选中的文件夹已叫 `NestZip`，就直接使用该目录。升级沿用原安装位置。安装完成后可删除下载文件，卸载可从 Windows“已安装的应用”进入。
+双击 `NestZip-windows-x64.exe` 后，点“安装”使用默认目录，或点“更改位置…”选择文件夹，确认最终路径后点“安装”。程序会在所选目录下创建 `NestZip` 子目录。如果选中的文件夹已叫 `NestZip`，就直接使用该目录。升级沿用原安装位置。安装完成后可删除下载文件，卸载可从 Windows“已安装的应用”进入。
 
 当前用户安装包在开始菜单及文件、文件夹右键菜单中注册 NestZip。传入 `/VERYSILENT` 或 `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART` 可静默安装并跳过启动。
 
-MSI 默认安装到 `C:\Program Files\7ZipContext`，在开始菜单创建“NestZip”入口，并在 Windows 安装记录中保存安装位置。普通安装无需开发者模式；文件和文件夹的常规右键菜单提供“解压并整理”和“添加到压缩包”，Windows 11 上可从“显示更多选项”进入。
+普通安装无需开发者模式；文件和文件夹的常规右键菜单提供“解压并整理”和“添加到压缩包”，Windows 11 上可从“显示更多选项”进入。
 
 程序文件内嵌多尺寸 Windows 图标，开始菜单快捷方式和已安装应用使用同一个黑白节点 Z 图标。托盘和 macOS 菜单栏使用透明背景的节点 Z。稀疏包包含对应尺寸的开始菜单图标。图标源于程序已有的绘制代码，可构建 `ExportAppIcon` 目标并运行 `ExportAppIcon.exe <输出目录>` 重新生成 ICO 和 PNG；生成过程不显示桌面窗口。
 
-Windows 11 上的 EXE 和 MSI 安装器会自动注册随包提供的 `NestZipShell.msix`。出现 Windows 管理员确认时选择“是”即可完成注册。静默安装时请使用管理员权限。部分 Windows 11 版本会将新扩展放在“应用扩展”下，可在“自定义菜单”中将 NestZip 固定到一级菜单。注册日志位于 `%LOCALAPPDATA%\7ZipContext\registration.log`。
+Windows 11 上，EXE 首次安装时默认勾选“启用 Windows 11 一级右键菜单”。取消勾选即可用普通用户权限完成安装，经典右键菜单仍可使用。后续通过 EXE 升级会沿用此选择。启用一级菜单时，安装器会尝试注册随包提供的 `NestZipShell.msix`。注册一级菜单需要管理员权限。部分 Windows 11 版本会将新扩展放在“应用扩展”下，可在“自定义菜单”中将 NestZip 固定到一级菜单。注册日志位于 `%LOCALAPPDATA%\7ZipContext\registration.log`。
 
-便携版完整解压后直接运行 `7ZipContextApp.exe`。需要右键菜单时，可从便携目录执行以下脚本。
+需要右键菜单时，可从安装目录执行以下脚本。
 
 
 ```powershell
@@ -268,7 +238,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
 ```
 
-MSI 程序及其常规右键菜单通过 Windows“已安装的应用”卸载。上述脚本不删除密码单或其他程序文件。
+主程序及其常规右键菜单通过 Windows“已安装的应用”卸载。上述脚本不删除密码单或其他程序文件。
 
 ## License
 

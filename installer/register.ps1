@@ -1,5 +1,4 @@
-# Optional Windows 11 sparse-package integration. The MSI owns the desktop app
-# and classic context-menu entries, so AppX policy cannot roll back the install.
+# Optional Windows 11 sparse-package registration for the current user.
 param([string]$InstallDir = $PSScriptRoot, [int]$UiLevel = 5)
 $ErrorActionPreference = 'Stop'
 $env:PSModulePath = [IO.Path]::Combine($PSHOME, 'Modules')
@@ -15,7 +14,7 @@ function Write-RegistrationLog([string]$Message) {
     Write-Host $line
 }
 Write-RegistrationLog "Optional sparse registration: $InstallDir"
-foreach ($relative in '7ZipContextApp.exe','7ZipContext.dll','AppxManifest.xml') {
+foreach ($relative in 'NestZip.exe','NestZipShell.dll','AppxManifest.xml') {
     if (-not (Test-Path -LiteralPath (Join-Path $InstallDir $relative) -PathType Leaf)) { throw "Required application file is missing: $relative" }
 }
 $policy = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Appx' -ErrorAction SilentlyContinue
