@@ -533,7 +533,6 @@ ArchiveWindow::ArchiveWindow(ArchiveController& controller) : controller_(contro
         if (page_ == "extract") extractStart_->click();
         if (page_ == "compress") compressStart_->click();
     });
-    shell_->quickSettings = [this] { showOverlay(OverlayKind::Settings); };
     shell_->navigate = [this](const QString& page) { navigate(page); };
     for (auto* page : {makeInputPage(false), makeInputPage(true), makeTasksPage(), makeSettingsPage(false), makeSettingsPage(true), makePasswordsPage()}) {
         auto* scroll = new QScrollArea; scroll->setWidgetResizable(true); scroll->setFrameShape(QFrame::NoFrame);

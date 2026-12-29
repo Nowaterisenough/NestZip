@@ -50,7 +50,7 @@ public:
 protected:
     QSize tabSizeHint(int index) const override {
         const int icon = tabIcon(index).isNull() ? 0 : 22;
-        auto f = type::Font(12);
+        auto f = type::Font(12, QFont::DemiBold);
         return {qMax(46, QFontMetrics(f).horizontalAdvance(tabText(index)) + 22 + icon), segmentHeight_};
     }
     QSize minimumTabSizeHint(int index) const override { return tabSizeHint(index); }
@@ -72,7 +72,7 @@ protected:
             if (!colors_.contains(index)) colors_[index] = TargetColor(index);
             p.save();
             p.translate(segment.center()); p.scale(PressScale(index), PressScale(index)); p.translate(-segment.center());
-            p.setFont(type::Font(12));
+            p.setFont(type::Font(12, QFont::DemiBold));
             p.setPen(colors_[index]);
             auto label = segment.adjusted(7, 0, -7, 0);
             if (!tabIcon(index).isNull()) {

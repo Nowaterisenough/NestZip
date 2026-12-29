@@ -38,6 +38,15 @@ inline QString WorkbenchStyleSheet() {
         }
         QFrame[settingsRow="true"] { border: 0; border-bottom: 1px solid $divider; }
         QFrame[settingsLastRow="true"] { border-bottom: 0; }
+        QDialog#releaseUpdateDialog, QDialog#shellProgress { background: transparent; }
+        QFrame#sheet { background: $canvas; border: 1px solid $border; border-radius: 9px; }
+        QFrame#heading { background: $bar; border: none; border-bottom: 1px solid $divider; border-top-left-radius: 9px; border-top-right-radius: 9px; }
+        QFrame#actions { background: $bar; border: none; border-top: 1px solid $divider; border-bottom-left-radius: 9px; border-bottom-right-radius: 9px; }
+        QLabel#notice { color: $muted; }
+        QTextBrowser#releaseNotes { background: $surface; color: $text; border: 1px solid $divider; border-radius: 8px; padding: 5px 13px 12px; }
+        QToolButton#notesRange { background: $field; border: 1px solid $border; color: $text; padding: 5px 10px; }
+        QToolButton#notesRange:hover { background: $raised; }
+        QToolButton#notesRange::menu-indicator { image: none; width: 0; }
         QFrame#overlayCard { background: $surface; border: 1px solid $border; border-radius: 9px; }
         QFrame[divider="true"] { background: $divider; border: 0; }
         QLabel[accent="true"] { color: $accent; }

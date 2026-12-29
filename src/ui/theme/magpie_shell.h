@@ -22,7 +22,6 @@ public:
     QLineEdit *search;
     QToolButton *appearance, *settings, *updateBadge, *closePopup;
     std::function<void(const QString &)> navigate;
-    std::function<void()> quickSettings;
 
     explicit MagpieShell(const QIcon& mark, QWidget *parent) : QWidget(parent) {
         auto *layout = new QVBoxLayout(this);
@@ -61,12 +60,7 @@ public:
         closePopup = tool(icons::Close, "closePopup", QStringLiteral("收起到托盘 (Esc)"));
         settings->setCheckable(true);
         connect(settings, &QToolButton::clicked, this, [this] {
-            if (!settings->isChecked()) {
-                if (navigate) navigate(previous_);
-                return;
-            }
-            settings->setChecked(false);
-            if (quickSettings) quickSettings();
+            if (navigate) navigate(settings->isChecked() ? QStringLiteral("general") : previous_);
         });
         layout->addWidget(title);
 

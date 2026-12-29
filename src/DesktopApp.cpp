@@ -17,7 +17,6 @@
 #include <QCursor>
 #include <algorithm>
 #include <QMessageBox>
-#include <QProgressDialog>
 #include <QStandardPaths>
 #include <QSystemTrayIcon>
 #include <memory>
@@ -44,58 +43,7 @@ public:
 #endif
 
 #ifdef Q_OS_WIN
-static int RunExplorerCommand(QApplication& app, const QString& command, const QStringList& paths) {
-    const bool compress = command == "--shell-7z" || command == "--shell-zip";
-    if (paths.isEmpty() || (!compress && command != "--shell-here" && command != "--shell-extract")) return 2;
-    ArchiveController controller;
-    QProgressDialog progress(compress ? QStringLiteral("正在压缩…") : QStringLiteral("正在识别压缩包…"),
-                             QStringLiteral("取消"), 0, 0);
-    progress.setWindowTitle(QStringLiteral("NestZip"));
-    progress.setWindowIcon(ArchiveIcon());
-    progress.setMinimumWidth(360);
-    progress.setMinimumDuration(400);
-    progress.setAutoClose(false);
-    progress.setAutoReset(false);
-    QObject::connect(&progress, &QProgressDialog::canceled, &controller, &ArchiveController::cancel);
-    QObject::connect(&controller, &ArchiveController::statusChanged, &progress, &QProgressDialog::setLabelText);
-    QObject::connect(&controller, &ArchiveController::progressChanged, &progress, [&] {
-        const auto [done, total] = controller.runningProgress();
-        progress.setMaximum(total ? 1000 : 0);
-        progress.setValue(total ? static_cast<int>(1000.0 * done / total) : 0);
-    });
-    auto finish = [&] {
-        if (controller.busy()) return;
-        progress.hide();
-        if (!controller.batchSucceeded() && !progress.wasCanceled()) {
-            QStringList errors;
-            for (const auto& task : controller.tasks) {
-                if (task.failed()) errors.append(task.name + QStringLiteral(" · ") + task.detail);
-            }
-            QMessageBox::warning(nullptr, QStringLiteral("NestZip"), errors.isEmpty() ? controller.status() : errors.join('\n'));
-        }
-        app.exit(controller.batchSucceeded() ? 0 : 1);
-    };
-    QObject::connect(&controller, &ArchiveController::busyChanged, &app, finish);
-    QTimer::singleShot(0, &app, [&] {
-        if (!compress) {
-            controller.videoFirst = true;
-            controller.subfolder = command == "--shell-extract";
-            controller.extractPaths(paths);
-            return;
-        }
-        controller.addPaths(paths, true);
-        const auto format = command == "--shell-zip" ? QStringLiteral("zip") : QStringLiteral("7z");
-        controller.compression.format = format.toStdWString();
-        const QFileInfo first(paths.first());
-        auto base = first.isDir() ? first.fileName() : first.completeBaseName();
-        if (base.isEmpty()) base = QStringLiteral("Archive");
-        controller.archiveName = base + '.' + format;
-        for (int suffix = 2; first.dir().exists(controller.archiveName); ++suffix)
-            controller.archiveName = base + QStringLiteral(" (%1).").arg(suffix) + format;
-        if (!controller.start(ArchiveController::Operation::Compress)) finish();
-    });
-    return app.exec();
-}
+#include "ShellProgress.h"
 #endif
 
 int main(int argc, char** argv) {

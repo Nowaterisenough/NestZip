@@ -68,15 +68,10 @@ int main(int argc, char** argv) {
     popup.findChild<QPushButton*>("archiveSummary")->click();
     if (!capture(popup, "extract", {438,651}, "tray-expanded")) return 6;
     popup.findChild<QPushButton*>("archiveSummary")->click();
-    const std::pair<const char*,const char*> overlays[] = {
-        {"nav_settings", "tray-quick-settings"}, {"openPasswordLists", "tray-picker"}
-    };
-    for (const auto& entry : overlays) {
-        popup.findChild<QAbstractButton*>(entry.first)->click();
-        if (!capture(popup, {}, {438,651}, QString::fromLatin1(entry.second))) return 6;
-        popup.findChild<QToolButton*>("closeOverlay")->click();
-        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-    }
+    popup.findChild<QAbstractButton*>("openPasswordLists")->click();
+    if (!capture(popup, {}, {438,651}, "tray-picker")) return 6;
+    popup.findChild<QToolButton*>("closeOverlay")->click();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     popup.findChild<QToolButton*>("appearance")->click();
     if (!capture(popup, "extract", {438,651}, "tray-light")) return 6;
     popup.findChild<QToolButton*>("appearance")->click();

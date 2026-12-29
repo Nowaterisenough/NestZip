@@ -92,7 +92,6 @@ private slots:
             for (const auto& page : {"extract", "tasks", "settings", "passwords", "about", "compress"}) {
                 auto* button = window.findChild<QAbstractButton*>(QStringLiteral("nav_") + page); QVERIFY(button);
                 QTest::mouseClick(button, Qt::LeftButton);
-                if (QString::fromLatin1(page) == "settings") window.findChild<QPushButton*>("allSettings")->click();
                 QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
                 QCoreApplication::processEvents();
                 for (int index = 0; index < 6; ++index) QCOMPARE(window.pageWidget(index), pages[index]);
@@ -123,14 +122,7 @@ private slots:
         for (const auto* button : buttons) QVERIFY(!button->icon().isNull());
         auto* settings = window.findChild<QToolButton*>("nav_settings");
         settings->click();
-        QCOMPARE(window.currentPage(), QStringLiteral("extract"));
-        QVERIFY(window.findChild<QWidget*>("quickSettings")->isVisible());
-        QTest::keyClick(QApplication::focusWidget(), Qt::Key_Escape);
-        QVERIFY(window.isVisible());
-        QVERIFY(!window.findChild<QWidget*>("quickSettings") || !window.findChild<QWidget*>("quickSettings")->isVisible());
-        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-        settings->click();
-        window.findChild<QPushButton*>("allSettings")->click();
+        QVERIFY(!window.findChild<QWidget*>("quickSettings"));
         QCOMPARE(window.currentPage(), QStringLiteral("general"));
         QVERIFY(strip->IndicatorRect().isEmpty());
         QVERIFY(window.findChild<QLineEdit*>("searchSettings")->isVisible());

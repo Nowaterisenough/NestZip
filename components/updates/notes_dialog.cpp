@@ -18,10 +18,6 @@ QString rangeLabel(int before)
     return before ? QStringLiteral("当前版本及之前 %1 个版本").arg(before) : QStringLiteral("上次更新以来");
 }
 
-QString muted(const QString &text)
-{
-    return "<span style='color:#a1a1ae;font-size:12px;font-weight:400'>" + text.toHtmlEscaped() + "</span>";
-}
 } // namespace
 
 NotesDialog::NotesDialog(Options options, QWidget *parent)
@@ -30,35 +26,13 @@ NotesDialog::NotesDialog(Options options, QWidget *parent)
     setObjectName("releaseUpdateDialog");
     setWindowModality(Qt::WindowModal);
     setAttribute(Qt::WA_TranslucentBackground);
-    resize(660, 490);
-    setMinimumSize(420, 300);
-    setStyleSheet(QStringLiteral(R"(
-        QFrame#sheet { background: #232327; border: 1px solid #333339; border-radius: 14px; }
-        QFrame#heading { border: none; border-bottom: 1px solid #303036; background: transparent; }
-        QFrame#actions { border: none; border-top: 1px solid #303036; background: transparent; }
-        QLabel#title { color:#ededf1; font-size:14px; font-weight:600; background:transparent; }
-        QLabel#notice, QCheckBox { color:#b8b8c3; font-size:12px; background:transparent; }
-        QTextBrowser#releaseNotes { background:transparent; color:#c1c1cb; border:none; padding:0; font-size:13px; }
-        QPushButton, QToolButton { color:#bdbdca; background:transparent; border:1px solid transparent;
-            font-size:13px; font-weight:400; padding:2px 8px; min-height:21px; border-radius:6px; }
-        QToolButton#notesRange { border-color:#393940; font-size:12px; padding:2px 10px; }
-        QToolButton::menu-indicator { image:none; width:0; }
-        QPushButton:hover, QToolButton:hover { color:#ededf1; background:#34343b; }
-        QPushButton:focus, QToolButton:focus { border-color:#a5b4fc; }
-        QPushButton#notesPrimary { color:#181824; background:#a5b4fc; }
-        QPushButton#notesPrimary:hover { background:#bec9ff; }
-        QPushButton#notesPrimary:disabled { color:#a1a1ae; background:#36363f; }
-        QMenu { color:#ededf1; background:#29292f; border:1px solid #414149; padding:4px; }
-        QMenu::item { padding:7px 14px; }
-        QMenu::item:selected { background:#40404a; border-radius:5px; }
-        QScrollBar:vertical { background: transparent; width:5px; margin:0; }
-        QScrollBar::handle:vertical { background:#61616b; min-height:28px; border-radius:2px; }
-        QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height:0; }
-    )"));
+    resize(540, 422);
+    setMinimumSize(440, 300);
     auto *outer = new QVBoxLayout(this);
     outer->setContentsMargins(0, 0, 0, 0);
     auto *sheet = new QFrame;
     sheet->setObjectName("sheet");
+    sheet->setProperty("settingsCard", true);
     outer->addWidget(sheet);
     auto *layout = new QVBoxLayout(sheet);
     layout->setSpacing(0);
@@ -76,6 +50,7 @@ NotesDialog::NotesDialog(Options options, QWidget *parent)
     heading_ = new QLabel;
     heading_->setObjectName("title");
     heading_->setTextFormat(Qt::PlainText);
+    heading_->setProperty("cardTitle", true);
     head->addWidget(heading_, 1);
     picker_ = new QToolButton;
     picker_->setObjectName("notesRange");
@@ -85,6 +60,10 @@ NotesDialog::NotesDialog(Options options, QWidget *parent)
     for (int n : {0, 10, 20, 50, 100})
         menu->addAction(rangeLabel(n), this, [this, n] { setRange(n); });
     picker_->setMenu(menu);
+    picker_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    picker_->setLayoutDirection(Qt::RightToLeft);
+    picker_->setArrowType(Qt::DownArrow);
+    picker_->setIconSize(QSize(14, 14));
     picker_->setVisible(options_.action.isEmpty() && !options_.automatic);
     head->addWidget(picker_);
 
@@ -121,6 +100,7 @@ NotesDialog::NotesDialog(Options options, QWidget *parent)
     }
     expand_ = new QPushButton;
     expand_->setCheckable(true);
+    expand_->setProperty("flatAction", true);
     expand_->setObjectName("notesOther");
     connect(expand_, &QPushButton::clicked, this, [this] {
         const int y = browser_->verticalScrollBar()->value();
@@ -132,6 +112,7 @@ NotesDialog::NotesDialog(Options options, QWidget *parent)
     if (!options_.details.isEmpty()) {
         auto *details = new QPushButton(options_.details);
         details->setObjectName("notesDetails");
+        details->setProperty("link", true);
         connect(details, &QPushButton::clicked, this, [this] { emit detailsRequested(shownVersion_); });
         actions->addWidget(details);
     }
@@ -144,6 +125,8 @@ NotesDialog::NotesDialog(Options options, QWidget *parent)
     }
     primary_ = new QPushButton(options_.action.isEmpty() ? QStringLiteral("关闭") : options_.action);
     primary_->setObjectName("notesPrimary");
+    primary_->setProperty("primary", true);
+    primary_->setMinimumWidth(72);
     primary_->setAutoDefault(options_.action.isEmpty());
     connect(primary_, &QPushButton::clicked, this, &QDialog::accept);
     actions->addWidget(primary_);
@@ -192,20 +175,25 @@ void NotesDialog::render()
     }
     const bool multi = releases.size() > 1;
     shownVersion_ = releases.isEmpty() ? through : releases.first().version;
-    picker_->setText(rangeLabel(before_) + QStringLiteral("  ﹀"));
+    picker_->setText(rangeLabel(before_));
     const auto title = displayVersion(shownVersion_) +
         (options_.action.isEmpty() ? QStringLiteral(" 更新内容") : QStringLiteral(" 软件更新"));
     heading_->setText(title);
     setWindowTitle(title);
+    const auto muted = [this](const QString& text) {
+        return "<span style='color:" + palette().color(QPalette::PlaceholderText).name() +
+               ";font-size:12px;font-weight:400'>" + text.toHtmlEscaped() + "</span>";
+    };
+    const auto accent = palette().color(QPalette::Link).name();
     QString html;
     if (!releases.isEmpty()) {
         if (numeric(shownVersion_) != numeric(through))
             html += "<div>" + muted(QStringLiteral("未取得 %1 的说明，以下为可用的历史记录").arg(displayVersion(through))) + "</div>";
         QString range = displayVersion(releases.last().version);
         if (multi) range += QStringLiteral(" – ") + displayVersion(shownVersion_);
-        if (pending || !multi) {
-            html += "<div style='color:#ededf1;font-size:14px'><b>" + range.toHtmlEscaped() + "</b>";
-            if (pending) html += QStringLiteral(" &nbsp; <span style='color:#f2ba57;background-color:#443625;font-size:11px'>&nbsp;尚未安装&nbsp;</span>");
+        if (pending) {
+            html += "<div style='font-size:14px'><b>" + range.toHtmlEscaped() + "</b>";
+            html += QStringLiteral(" &nbsp; <span style='color:%1;font-size:11px'>&nbsp;尚未安装&nbsp;</span>").arg(accent);
             html += "</div>";
         }
         if (multi) html += "<div>" + muted(QStringLiteral("%1 个版本 · %2").arg(releases.size()).arg(range)) + "</div>";
@@ -217,11 +205,11 @@ void NotesDialog::render()
             hidden += section.items.size();
             if (!expand_->isChecked() && !groups.first().secondary) continue;
         }
-        html += "<p style='margin:15px 0 3px 0;color:#ededf1'><b>" + section.name.toHtmlEscaped() + "</b>";
+        html += "<p style='margin:12px 0 5px 0;color:" + accent + "'><b>" + section.name.toHtmlEscaped() + "</b>";
         if (multi) html += " &nbsp;" + muted(QString::number(section.items.size()));
         html += "</p>";
         for (const auto &item : section.items) {
-            html += "<p style='margin:3px 0 3px 18px;text-indent:-15px;line-height:123%'>• &nbsp;" + item.title.toHtmlEscaped();
+            html += "<p style='margin:4px 0 4px 18px;text-indent:-15px;line-height:135%'>• &nbsp;" + item.title.toHtmlEscaped();
             if (multi) html += " &nbsp; " + muted(displayVersion(item.version));
             html += "</p>";
         }

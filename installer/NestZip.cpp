@@ -265,10 +265,10 @@ void Register(const fs::path& app, ULONGLONG version, const fs::path& shortcut, 
         set(key, L"MUIVerb", L"NestZip");
         set(key, L"Icon", icon);
         set(key, L"SubCommands", L"");
-        set(key + L"\\shell\\extract", nullptr, L"解压并整理…");
-        set(key + L"\\shell\\extract\\command", nullptr, command + L"--extract \"%1\"");
-        set(key + L"\\shell\\compress", nullptr, L"添加到压缩包…");
-        set(key + L"\\shell\\compress\\command", nullptr, command + L"--compress \"%1\"");
+        set(key + L"\\shell\\extract", nullptr, L"解压到同名文件夹");
+        set(key + L"\\shell\\extract\\command", nullptr, command + L"--shell-extract \"%1\"");
+        set(key + L"\\shell\\compress", nullptr, L"压缩为 7z");
+        set(key + L"\\shell\\compress\\command", nullptr, command + L"--shell-7z \"%1\"");
     }
     set(uninstallKey, L"DisplayName", L"NestZip");
     set(uninstallKey, L"DisplayIcon", icon);

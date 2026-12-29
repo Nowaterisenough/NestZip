@@ -32,11 +32,9 @@ QFrame* divider() {
 
 TrayOverlay::TrayOverlay(Kind kind, ArchiveController& controller, QWidget* parent)
     : QWidget(parent), controller_(controller), previous_(QApplication::focusWidget()) {
-    const QString title = kind == Kind::Settings ? QStringLiteral("设置") :
-                          kind == Kind::Passwords ? QStringLiteral("密码库") : QStringLiteral("取消任务？");
+    const QString title = kind == Kind::Passwords ? QStringLiteral("密码库") : QStringLiteral("取消任务？");
     setAccessibleName(title);
-    setObjectName(kind == Kind::Settings ? "quickSettings" :
-                  kind == Kind::Passwords ? "passwordPicker" : "cancelConfirmation");
+    setObjectName(kind == Kind::Passwords ? "passwordPicker" : "cancelConfirmation");
     setAttribute(Qt::WA_NoMousePropagation);
     auto* center = new QVBoxLayout(this);
     center->setContentsMargins(12,12,12,12);
@@ -61,13 +59,11 @@ TrayOverlay::TrayOverlay(Kind kind, ArchiveController& controller, QWidget* pare
     header->addWidget(close);
     body_->addLayout(header);
     switch (kind) {
-    case Kind::Settings: addSettings(); break;
     case Kind::Passwords: addPasswords(); break;
     case Kind::Cancel: addCancellation(); break;
     }
     // A late confirmation must never cancel a different batch.
-    if (kind != Kind::Settings)
-        connect(&controller_, &ArchiveController::busyChanged, this, &TrayOverlay::dismiss);
+    connect(&controller_, &ArchiveController::busyChanged, this, &TrayOverlay::dismiss);
 }
 void TrayOverlay::addSwitch(const char* name, const QString& title, bool& value) {
     auto* toggle = new Switch(name, title);
@@ -79,21 +75,6 @@ void TrayOverlay::addSwitch(const char* name, const QString& title, bool& value)
         controller_.savePreferences();
         controller_.notifyOptions();
     });
-}
-void TrayOverlay::addSettings() {
-    addSwitch("quickHideOnBlur", QStringLiteral("点击外部收起"), controller_.hideOnBlur);
-    addSwitch("quickAnimations", QStringLiteral("界面动效"), controller_.animations);
-    body_->addWidget(divider());
-    addSwitch("quickAutoPasswords", QStringLiteral("自动尝试密码库"), controller_.autoPasswords);
-    auto* vault = action("quickManagePasswords", QStringLiteral("管理密码"));
-    auto* more = action("allSettings", QStringLiteral("全部设置"));
-    vault->setIcon(icons::line(icons::Key));
-    more->setIcon(icons::line(icons::Settings));
-    auto* shortcuts = new QHBoxLayout;
-    shortcuts->addWidget(vault); shortcuts->addWidget(more);
-    body_->addLayout(shortcuts);
-    connect(vault, &QPushButton::clicked, this, [this] { openPage("passwords"); });
-    connect(more, &QPushButton::clicked, this, [this] { openPage("general"); });
 }
 void TrayOverlay::addPasswords() {
     addSwitch("pickerAutoPasswords", QStringLiteral("自动尝试密码库"), controller_.autoPasswords);

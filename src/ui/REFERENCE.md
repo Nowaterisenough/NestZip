@@ -15,7 +15,7 @@ a QStackedWidget. The main action sits outside the scroll area so long lists
 and smaller screens keep it in reach. The target size is 438 × 651 logical
 pixels with an 18 pixel inset inside a 1 pixel frame. Queue rows use 41 pixels,
 with a second line reserved for actionable warnings. The password picker,
-quick settings and cancel confirmation share an in-panel overlay. Closing it
+and cancel confirmation share an in-panel overlay. Closing it
 restores focus without changing the current page.
 
 The Magpie navigation and segmented controls retain their keyboard handling

@@ -12,7 +12,7 @@ namespace desktop {
 class TrayOverlay final : public QWidget {
     Q_OBJECT
 public:
-    enum class Kind { Settings, Passwords, Cancel };
+    enum class Kind { Passwords, Cancel };
     TrayOverlay(Kind kind, ArchiveController& controller, QWidget* parent);
     void present();
     void dismiss();
@@ -27,7 +27,6 @@ protected:
 
 private:
     void addSwitch(const char* name, const QString& title, bool& value);
-    void addSettings();
     void addPasswords();
     void addCancellation();
     void openPage(const QString& page);

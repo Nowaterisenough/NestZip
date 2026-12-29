@@ -25,7 +25,7 @@ public:
     qreal PressScale() const { return scale_; }
     bool KeyboardFocusVisible() const { return keyboardFocus_ && hasFocus(); }
     QSize sizeHint() const override {
-        auto f = type::Navigation(child_, false);
+        auto f = type::Navigation(child_);
         return {QFontMetrics(f).horizontalAdvance(text()) + (icon().isNull() ? 0 : 24) + (child_ ? 16 : 27), child_ ? 28 : 30};
     }
 protected:
@@ -43,7 +43,7 @@ protected:
             p.drawRoundedRect(QRectF(rect()).adjusted(1, 2, -1, -2), 5, 5);
         }
         p.translate(QRectF(rect()).center()); p.scale(scale_, scale_); p.translate(-QRectF(rect()).center());
-        auto f = type::Navigation(child_, isChecked()); p.setFont(f);
+        auto f = type::Navigation(child_); p.setFont(f);
         const int textWidth = QFontMetrics(f).horizontalAdvance(text());
         const int iconWidth = icon().isNull() ? 0 : 24;
         const int x = (width() - textWidth - iconWidth) / 2;
